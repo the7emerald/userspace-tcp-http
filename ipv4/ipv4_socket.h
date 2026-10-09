@@ -11,16 +11,21 @@
 #include <stdexcept>
 
 #include "ipv4_header.h"
+#include "ipv4_send_params.h"
 
 class IPv4 {
 public:
-  IPv4();
+  explicit IPv4(std::uint8_t protocol);
   ~IPv4();
-  ssize_t send(IPv4Header &header, const std::uint8_t *data, const size_t dataLength);
+  std::uint16_t send(const IPv4SendParams &packet);
 
 private:
   static constexpr int enable = 1;
   static constexpr int disable = 0;
+  
+  static inline std::uint16_t nextId = 1;
+
+  std::uint8_t protocol;
 
   static constexpr int MAX_PACKET_SIZE = 65535;
 

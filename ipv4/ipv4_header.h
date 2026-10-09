@@ -43,16 +43,6 @@ struct IPv4Header {
     checksum = computeCheckSum();
   }
 
-  bool isValid(const std::size_t dataLength = 0) const {
-    if (version() != 4 || headerWordCount() != TOTAL_BYTES / 4) {
-      return false;
-    }
-    if (dataLength == 0) {
-      return length >= TOTAL_BYTES;
-    }
-    return length == TOTAL_BYTES + dataLength;
-  }
-
 private:
 
   std::uint16_t computeCheckSum() {
@@ -71,7 +61,7 @@ private:
     return static_cast<std::uint16_t>(~sum);
   }
 
-  // Need explicit functions intead of simply memcpy due to endianness.
+  // Copies the bytes from value into the buffer starting from currentByte
   void put(std::uint8_t *buffer, std::size_t &currentByte, std::uint8_t value) const {
     buffer[currentByte] = value;
     currentByte += sizeof(value);
