@@ -6,18 +6,26 @@
 struct ResHeader{
     std::string statusLine;
     int contentLength;
-    bool isChunked;
     int statusCode=-1;
 
-    ResHeader() : contentLength(0), isChunked(false) {}
-    ResHeader(std::string statusLine, int contentLength, bool isChunked)
-        : statusLine(statusLine), contentLength(contentLength), isChunked(isChunked) {}
+    enum class BodyState { NONE, CHUNKED, CONTENT_LENGTH };
+    BodyState bodyState=BodyState::NONE;
+
+    ResHeader() : contentLength(0) {}
+    ResHeader(std::string statusLine, int contentLength, BodyState bodyState)
+        : statusLine(statusLine), contentLength(contentLength), bodyState(bodyState) {}
 };
 
 struct ResBody{
     std::string body;
     int length;
     bool complete;
+
+    enum class ChunkState { SIZE_LINE, DATA, TRAILERS };
+    ChunkState chunkState=ChunkState::SIZE_LINE;
+    size_t chunkSize=0;     
+    size_t processedLength=0; 
+    bool invalid=false;
 
     ResBody() : length(0), complete(false) {}
     ResBody(std::string body, int length, bool complete) : body(body), length(length), complete(complete) {}

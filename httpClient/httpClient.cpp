@@ -167,7 +167,7 @@ int HttpClient::recvRes(){
 
                 bodySteam.write(buffer + bytesToHeaderEnd, recvedBytes - bytesToHeaderEnd);
                 parseResBody(&bodySteam, recvedBytes - bytesToHeaderEnd);
-                if(resBody.complete) break;
+                if(resBody.complete || resBody.invalid) break;
                 continue;
             }
             headerStream.write(buffer, recvedBytes);
@@ -175,73 +175,112 @@ int HttpClient::recvRes(){
         else{
             bodySteam.write(buffer, recvedBytes);
             parseResBody(&bodySteam, recvedBytes);
-            if(resBody.complete) break;
+            if(resBody.complete || resBody.invalid) break;
         }
     }
-    while (recvedBytes > 0);
+    while (recvedBytes > 0 && !resBody.complete && !resBody.invalid);
 
+    if(resBody.invalid){
+        std::cerr << "Invalid response body received" << std::endl;
+        return 2;
+    }
+    
     std::cerr << "Response header received:\n" << headerStream.str() << std::endl;
     std::cerr << "Response body received:\n" << bodySteam.str() << std::endl;
     return 0;
 }
 
 void HttpClient::parseResBody(std::ostringstream* bodyStream, ssize_t recvedBytes){
-    if(resHeader.isChunked){
+    if(resHeader.bodyState==ResHeader::BodyState::CHUNKED){
         return parseChunkedBody(bodyStream, recvedBytes);
     }
-    else return parseContentLengthBody(bodyStream, recvedBytes);
+    else if(resHeader.bodyState==ResHeader::BodyState::CONTENT_LENGTH){
+        return parseContentLengthBody(bodyStream, recvedBytes);
+    }
+    else{
+        resBody.complete=recvedBytes==0;
+        if(resBody.complete) resBody.body=bodyStream->str();
+        resBody.length=bodyStream->str().size();
+    }
 }
 
 void HttpClient::parseContentLengthBody(std::ostringstream* bodyStream, ssize_t recvedBytes){
     resBody.length += recvedBytes;
     resBody.complete = (resHeader.contentLength <= resBody.length);
+
+    if(recvedBytes==0 && !resBody.complete){
+        resBody.invalid=true;
+        return;
+    }
+
     if(resBody.complete) {
         resBody.body = bodyStream->str().substr(0, resHeader.contentLength);
+        resBody.length = resHeader.contentLength;
         std::cerr<<"Content-Length Body Length: "<<resBody.length<<std::endl;
         std::cerr<<"Content-Length Body Complete: "<<resBody.complete<<std::endl;
     }
-    else std::cerr<<"chha"<<std::endl;
 }
 
 void HttpClient::parseChunkedBody(std::ostringstream* bodyStream, ssize_t recvedBytes){
-    std::string body = bodyStream->str();
-    size_t pos = 0;
-    resBody.body.clear();
-    resBody.length = 0;
+    if(recvedBytes==0 && !resBody.complete){
+        resBody.invalid=true;
+        return;
+    }
+    std::string raw = bodyStream->str();
+    size_t pos = resBody.processedLength;
 
-    while (pos < body.size()) {
-        size_t chunkSizeEnd = body.find("\r\n", pos);
-        if (chunkSizeEnd == std::string::npos) {
-            break;
+    while (!resBody.complete && !resBody.invalid) {
+        if (resBody.chunkState == ResBody::ChunkState::SIZE_LINE) {
+            size_t end = raw.find("\r\n", pos);
+            if (end == std::string::npos) break;
+
+            std::string line = raw.substr(pos, end - pos);
+            line = line.substr(0, line.find(';'));
+            size_t used = 0;
+            size_t size = 0;
+            try{
+                size = std::stoul(line, &used, 16); //convert to hex
+                while (used < line.size() && (line[used] == ' ' || line[used] == '\t')) used++;
+            } 
+            catch (...){
+                used = std::string::npos;
+            }
+            if (used != line.size()){
+                std::cerr << "Invalid chunk size: " << line << std::endl;
+                resBody.invalid = true;
+                break;
+            }
+
+            pos = end + 2;
+            resBody.chunkSize = size;
+            resBody.chunkState = (size == 0) ? ResBody::ChunkState::TRAILERS : ResBody::ChunkState::DATA;
         }
-
-        std::string chunkSizeStr = body.substr(pos, chunkSizeEnd - pos);
-        size_t chunkSize;
-        try {
-            chunkSize = std::stoul(chunkSizeStr, nullptr, 16);
-        } catch (...) {
-            std::cerr << "Invalid chunk size: " << chunkSizeStr << std::endl;
-            return;
+        else if (resBody.chunkState == ResBody::ChunkState::DATA){
+            if (raw.size() - pos < resBody.chunkSize + 2) break;
+            if (raw.compare(pos + resBody.chunkSize, 2, "\r\n") != 0) {
+                std::cerr << "Missing CRLF after chunk data" << std::endl;
+                resBody.invalid = true;
+                break;
+            }
+            resBody.body.append(raw, pos, resBody.chunkSize);
+            resBody.length += resBody.chunkSize;
+            pos += resBody.chunkSize + 2;
+            resBody.chunkState = ResBody::ChunkState::SIZE_LINE;
         }
-
-        if (chunkSize == 0) {
-            resBody.complete = true;
-            break;
+        else{
+            size_t end = raw.find("\r\n", pos);
+            if (end == std::string::npos) break;
+            bool blank = (end == pos);
+            pos = end + 2;
+            if (blank) resBody.complete = true;
         }
-
-        pos = chunkSizeEnd + 2; // Move past the "\r\n"
-        if (pos + chunkSize > body.size()) {
-            break; // Not enough data for the chunk
-        }
-
-        resBody.body.append(body.substr(pos, chunkSize));
-        resBody.length += chunkSize;
-        pos += chunkSize + 2; // Move past the chunk and its trailing "\r\n"
     }
 
-    std::cerr << "Chunked Body Length: " << resBody.length << std::endl;
-    std::cerr << "Chunked Body Complete: " << resBody.complete << std::endl;
-    return;
+    resBody.processedLength = pos;
+    if (resBody.complete) {
+        std::cerr << "Chunked Body Length: " << resBody.length << std::endl;
+        std::cerr << "Chunked Body Complete: " << resBody.complete << std::endl;
+    }
 }
 
 void HttpClient::parseResHeaders(std::string headers){
@@ -270,21 +309,21 @@ void HttpClient::parseResHeaders(std::string headers){
             });
 
             if(key=="content-length"){
+                resHeader.bodyState=ResHeader::BodyState::CONTENT_LENGTH;
                 resHeader.contentLength=std::stoi(value);
             }
             else if(key=="transfer-encoding"){
-                resHeader.isChunked=value.find("chunked")!=std::string::npos;
+                if(value.find("chunked")!=std::string::npos)
+                    resHeader.bodyState=ResHeader::BodyState::CHUNKED;
             }
         }
     }
-    std::cerr<<"Status Line:::: "<<resHeader.statusLine<<std::endl;
-    std::cerr<<"Content Length:::: "<<resHeader.contentLength<<std::endl;
-    std::cerr<<"Is Chunked:::: "<<resHeader.isChunked<<std::endl;
 }
 
 int HttpClient::writeBodyToFile(){
     if(outputFile.empty()){
         std::cout.write(resBody.body.c_str(), resBody.length);
+        std::cout<<resHeader.statusLine<<std::endl;
         return 0;
     }
     std::ofstream outFile(outputFile, std::ios::binary);
@@ -295,6 +334,7 @@ int HttpClient::writeBodyToFile(){
     outFile.write(resBody.body.c_str(), resBody.length);
     outFile.close();
     std::cerr << "Response body written to file: " << outputFile << std::endl;
+    std::cout<<resHeader.statusLine<<std::endl;
     return 0;
 }
 
