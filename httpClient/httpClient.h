@@ -2,6 +2,7 @@
 #define HTTPCLIENT_H
 
 #include <string>
+#include <fstream>
 
 struct ResHeader{
     std::string statusLine;
@@ -34,6 +35,8 @@ struct ResBody{
 class HttpClient{
 private:
     std::string outputFile,logFile;
+    std::ofstream logStream;
+    bool logFailed=false;
     int port;
     std::string hostname;
     std::string path;
@@ -50,17 +53,20 @@ private:
     int startTcp();
     int sendReq();
     int recvRes();
-    int closeTcp();    
+    int closeTcp();
+    void logMsg(const std::string& msg);
+    int accountLogErrors(int code);   
     void parseResHeaders(std::string headers);
     void parseResBody(std::ostringstream* bodyStream, ssize_t recvedBytes);
     void parseChunkedBody(std::ostringstream* bodyStream, ssize_t recvedBytes);
     void parseContentLengthBody(std::ostringstream* bodyStream, ssize_t recvedBytes);
     int writeBodyToFile();
     void parseStatusLine();
+    void writeStatusLine();
 
     
 public:
-    HttpClient(std::string url, std::string oFile, std::string lFile);    
+    HttpClient(std::string url, std::string oFile="", std::string lFile="");    
     ~HttpClient();
     int runClient();
 };

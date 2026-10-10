@@ -1,6 +1,6 @@
 #include "httpClient.h"
+
 #include <iostream>
-#include <fstream>
 #include <algorithm>
 #include <cstring>
 #include <sstream>
@@ -17,32 +17,51 @@ HttpClient::HttpClient(std::string url, std::string oFile, std::string lFile){
     socketFd=-1;
     this->outputFile=oFile;
     this->logFile=lFile;
+    if(!logFile.empty()){
+        logStream.open(logFile, std::ios::out | std::ios::trunc);
+        if(!logStream) logFailed=true;
+    }
 }
 
 HttpClient::~HttpClient(){}
 
+void HttpClient::logMsg(const std::string& msg){
+    if(!logStream.is_open()) return;
+    logStream<<msg<<std::endl;
+    if(!logStream) logFailed=true;
+}
+
+int HttpClient::accountLogErrors(int code){
+    return logFailed ? 2 : code;
+}
+
 int HttpClient::runClient(){
     int err;
 
-    if((err=parseUrl())==2) return err;
-    if((err=resolveDNS())==2) return err;
-    if((err=startTcp())==2) return err;
-    if((err=sendReq())==2) return err;
-    if((err=recvRes())==2) return err;
-    if((err=writeBodyToFile())==2) return err;
+    if(logFailed){
+        std::cerr<<"Cannot write to log file: "<<logFile<<std::endl;
+        return 2;
+    }
+    if((err=accountLogErrors(parseUrl()))==2) return err;
+    if((err=accountLogErrors(resolveDNS()))==2) return err;
+    if((err=accountLogErrors(startTcp()))==2) return err;
+    if((err=accountLogErrors(sendReq()))==2) return err;
+    if((err=accountLogErrors(recvRes()))==2) return err;
+    if((err=accountLogErrors(writeBodyToFile()))==2) return err;
+    writeStatusLine();
     parseStatusLine();
     int exitCode;
     if(resHeader.statusCode>=200 && resHeader.statusCode<300) exitCode=0;
     else exitCode=1;
     closeTcp();
-    return exitCode;
+    return accountLogErrors(exitCode);
 }
 
 int HttpClient::parseUrl(){
     size_t httpEnd = url.find("://");
     std::string protocol = (httpEnd == std::string::npos) ? "" : url.substr(0, httpEnd);
     if(protocol!="http"){
-        std::cerr<<"Invalid protocol: "<<protocol<<std::endl;
+        logMsg("Invalid protocol: "+protocol);
         return 2;
     }
 
@@ -66,11 +85,11 @@ int HttpClient::parseUrl(){
             port = stoi(hostnameAndPort.substr(colonPos + 1));
         }
         catch(...){
-            std::cerr<<"Invalid port number in URL: "<<hostPort<<std::endl;
+            logMsg("Invalid port number in URL: "+hostPort);
             return 2;
         }
         if(port < 1 || port > 65535){
-            std::cerr<<"Port number out of range: "<<port<<std::endl;
+            logMsg("Port number out of range: "+std::to_string(port));
             return 2;
         }
     } 
@@ -79,9 +98,9 @@ int HttpClient::parseUrl(){
         port = 80;
     }
 
-    std::cerr<<"Hostname: "<<hostname<<std::endl;
-    std::cerr<<"Port: "<<port<<std::endl;
-    std::cerr<<"Path: "<<path<<std::endl;
+    logMsg("Hostname: "+hostname);
+    logMsg("Port: "+std::to_string(port));
+    logMsg("Path: "+path);
     return 0;
 }
 
@@ -94,12 +113,12 @@ int HttpClient::resolveDNS(){
     
     int status =getaddrinfo(hostname.c_str(), std::to_string(port).c_str(), &config, &result);
     if (status != 0) {
-        std::cerr << "getaddrinfo error: " << gai_strerror(status) << std::endl;
+        logMsg(std::string("getaddrinfo error: ")+gai_strerror(status));
         freeaddrinfo(result);
         return 2;
     }
-    std::cerr<<"IP Address: "<<inet_ntoa(((sockaddr_in*)result->ai_addr)->sin_addr)<<std::endl;
     ipAddrress = inet_ntoa(((sockaddr_in*)result->ai_addr)->sin_addr);
+    logMsg("IP Address: "+ipAddrress);
     freeaddrinfo(result);
     return 0;
 }
@@ -107,7 +126,7 @@ int HttpClient::resolveDNS(){
 int HttpClient::startTcp(){
     socketFd = socket(AF_INET, SOCK_STREAM, 0);
     if (socketFd < 0) {
-        std::cerr << "Error creating socket" << std::endl;
+        logMsg("Error creating socket");
         return 2;
     }
 
@@ -117,12 +136,12 @@ int HttpClient::startTcp(){
     inet_pton(AF_INET, ipAddrress.c_str(), &serverAddr.sin_addr);
 
     if (connect(socketFd, (struct sockaddr*)&serverAddr, sizeof(serverAddr)) < 0) {
-        std::cerr << "Error connecting to server" << std::endl;
+        logMsg("Error connecting to server");
         close(socketFd);
         socketFd = -1;
         return 2;
     }
-    std::cerr << "Connected to " << hostname<<", ipAddr: " << ipAddrress << " on port " << port << std::endl;
+    logMsg("Connected to "+hostname+", ipAddr: "+ipAddrress+" on port "+std::to_string(port));
     return 0;
 }
 
@@ -132,12 +151,12 @@ int HttpClient::sendReq(){
     while(sent<req.size()){
         ssize_t bytesSent = send(socketFd, req.c_str(), req.size(), 0);
         if (bytesSent < 0) {
-            std::cerr << "Error sending request" << std::endl;
+            logMsg("Error sending request");
             return 2;
         }
         sent += bytesSent;
     }
-    std::cerr << "Request sent: " << sent << " bytes" << std::endl;
+    logMsg("Request sent: "+std::to_string(sent)+" bytes");
     return 0;
 }
 
@@ -152,7 +171,7 @@ int HttpClient::recvRes(){
     do {
         recvedBytes = recv(socketFd, buffer, sizeof(buffer)-1, 0);
         if(recvedBytes<0){
-            std::cerr << "Error reading response" << std::endl;
+            logMsg("Error reading response");
             return 2;
         }
         buffer[recvedBytes] = '\0';
@@ -181,12 +200,12 @@ int HttpClient::recvRes(){
     while (recvedBytes > 0 && !resBody.complete && !resBody.invalid);
 
     if(resBody.invalid){
-        std::cerr << "Invalid response body received" << std::endl;
+        logMsg("Invalid response body received");
         return 2;
     }
     
-    std::cerr << "Response header received:\n" << headerStream.str() << std::endl;
-    std::cerr << "Response body received:\n" << bodySteam.str() << std::endl;
+    logMsg("Response header received:\n"+headerStream.str());
+    logMsg("Response body received: "+std::to_string(resBody.length)+" bytes");
     return 0;
 }
 
@@ -216,8 +235,8 @@ void HttpClient::parseContentLengthBody(std::ostringstream* bodyStream, ssize_t 
     if(resBody.complete) {
         resBody.body = bodyStream->str().substr(0, resHeader.contentLength);
         resBody.length = resHeader.contentLength;
-        std::cerr<<"Content-Length Body Length: "<<resBody.length<<std::endl;
-        std::cerr<<"Content-Length Body Complete: "<<resBody.complete<<std::endl;
+        logMsg("Content-Length Body Length: "+std::to_string(resBody.length));
+        logMsg("Content-Length Body Complete: "+std::to_string(resBody.complete));
     }
 }
 
@@ -246,7 +265,7 @@ void HttpClient::parseChunkedBody(std::ostringstream* bodyStream, ssize_t recved
                 used = std::string::npos;
             }
             if (used != line.size()){
-                std::cerr << "Invalid chunk size: " << line << std::endl;
+                logMsg("Invalid chunk size: "+line);
                 resBody.invalid = true;
                 break;
             }
@@ -258,7 +277,7 @@ void HttpClient::parseChunkedBody(std::ostringstream* bodyStream, ssize_t recved
         else if (resBody.chunkState == ResBody::ChunkState::DATA){
             if (raw.size() - pos < resBody.chunkSize + 2) break;
             if (raw.compare(pos + resBody.chunkSize, 2, "\r\n") != 0) {
-                std::cerr << "Missing CRLF after chunk data" << std::endl;
+                logMsg("Missing CRLF after chunk data");
                 resBody.invalid = true;
                 break;
             }
@@ -278,8 +297,8 @@ void HttpClient::parseChunkedBody(std::ostringstream* bodyStream, ssize_t recved
 
     resBody.processedLength = pos;
     if (resBody.complete) {
-        std::cerr << "Chunked Body Length: " << resBody.length << std::endl;
-        std::cerr << "Chunked Body Complete: " << resBody.complete << std::endl;
+        logMsg("Chunked Body Length: "+std::to_string(resBody.length));
+        logMsg("Chunked Body Complete: "+std::to_string(resBody.complete));
     }
 }
 
@@ -323,18 +342,17 @@ void HttpClient::parseResHeaders(std::string headers){
 int HttpClient::writeBodyToFile(){
     if(outputFile.empty()){
         std::cout.write(resBody.body.c_str(), resBody.length);
-        std::cout<<resHeader.statusLine<<std::endl;
+        std::cout<<std::endl;
         return 0;
     }
     std::ofstream outFile(outputFile, std::ios::binary);
     if (!outFile) {
-        std::cerr << "Error opening output file: " << outputFile << std::endl;
+        logMsg("Error opening output file: "+outputFile);
         return 2;
     }
     outFile.write(resBody.body.c_str(), resBody.length);
     outFile.close();
-    std::cerr << "Response body written to file: " << outputFile << std::endl;
-    std::cout<<resHeader.statusLine<<std::endl;
+    logMsg("Response body written to file: "+outputFile);
     return 0;
 }
 
@@ -350,7 +368,11 @@ int HttpClient::closeTcp(){
     if (socketFd >= 0) {
         close(socketFd);
         socketFd = -1;
-        std::cerr << "Socket closed" << std::endl;
+        logMsg("Socket closed");
     }
     return 0;
+}
+
+void HttpClient::writeStatusLine(){
+    std::cerr<<resHeader.statusLine<<std::endl;
 }
