@@ -147,9 +147,9 @@ int HttpClient::startTcp(){
 
 int HttpClient::sendReq(){
     std::string req = "GET " + path + " HTTP/1.1\r\nHost: " + hostnameAndPort + "\r\nConnection: close\r\n\r\n";
-    ssize_t sent = 0;
+    size_t sent = 0;
     while(sent<req.size()){
-        ssize_t bytesSent = send(socketFd, req.c_str(), req.size(), 0);
+        ssize_t bytesSent = send(socketFd, req.c_str()+sent, req.size()-sent, 0);
         if (bytesSent < 0) {
             logMsg("Error sending request");
             return 2;
