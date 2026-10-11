@@ -91,3 +91,14 @@ int LOWrecvClient(int clientFd, char* buf, unsigned long len){
     if(n<0) std::cerr<<"recv: "<<strerror(errno)<<std::endl;
     return n;
 }
+
+// bytes sent (may be fewer than len), <0: error
+int LOWsendClient(int clientFd, const char* buf, unsigned long len){
+    int n;
+    do{
+        n=send(clientFd, buf, len, MSG_NOSIGNAL);
+    }
+    while(n<0 && errno==EINTR);
+    if(n<0) std::cerr<<"send: "<<strerror(errno)<<std::endl;
+    return n;
+}

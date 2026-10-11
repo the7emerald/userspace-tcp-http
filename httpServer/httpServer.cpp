@@ -8,6 +8,7 @@
 #include <unordered_map>
 #include <cstring>
 #include <sstream>
+#include <fstream>
 #include <sys/stat.h>
 
 bool HttpServer::canFindFile(const std::string& path){
@@ -69,13 +70,6 @@ void HttpServer::prepareResponse(){
 
     resHeader.statusCode=resHeader.statusCode;
     resHeader.contentType="text/html";
-    auto reqLine=checkValidRequestLine(reqHeader.substr(0, reqHeader.find("\r\n")));
-
-    if(reqLine.method=="HEAD" && reqLine.valid){
-        resHeader.body.clear();
-        resHeader.contentLength=0;
-        return;
-    }
 
     if(resHeader.statusCode==200){
         if(getFileSize(resHeader.filePath, resHeader.contentLength)){
@@ -106,6 +100,10 @@ int HttpServer::run(){
 }
 
 int HttpServer::closeClient(){
+    reqHeader.clear();
+    request=RequestLine{};
+    resHeader=ResponseHeader{};
+
     if(clientFd<0) return 0;
     int rc=LOWcloseClient(clientFd);
     clientFd=-1;
@@ -138,6 +136,7 @@ void HttpServer::handleClient(){
     prepareResponse();
     std::cerr<<"Response prepared: "<<resHeader.statusCode<<" "<<resHeader.contentType<<" "<<resHeader.contentLength<<std::endl;
     std::cerr<<"Response body: "<<resHeader.body<<std::endl;
+    if(sendResponseHeader()==0) sendResponseBody();
     closeClient();
 }
 
@@ -193,11 +192,13 @@ RequestLine HttpServer::checkValidRequestLine(const std::string& reqLine){
 
 int HttpServer::parseRequestHeader(){
     std::string reqLine;
+    request=RequestLine{};
     size_t pos=reqHeader.find("\r\n");
     if(pos==std::string::npos) return resHeader.statusCode=400;
     reqLine=reqHeader.substr(0, pos);
 
     RequestLine parsedReqLine = checkValidRequestLine(reqLine);
+    request=parsedReqLine;
     if(!parsedReqLine.valid)return resHeader.statusCode=400;
     if(parsedReqLine.path[0]!='/'){
         std::cerr<<"Invalid request path: "<<parsedReqLine.path<<std::endl;
@@ -226,4 +227,66 @@ int HttpServer::parseRequestHeader(){
     resHeader.filePath=filePath;
     std::cerr<<"File found: "<<filePath<<std::endl;
     return resHeader.statusCode=200;
+}
+
+bool HttpServer::sendAll(const char* data, size_t len){
+    while(len>0){
+        int n=LOWsendClient(clientFd, data, len);
+        if(n<=0) return false;
+        data+=n;
+        len-=n;
+    }
+    return true;
+}
+
+int HttpServer::sendResponseHeader(){
+    std::ostringstream responseStream;
+    responseStream<<"HTTP/1.1 "<<resHeader.statusCode<<" "<<getReasonPhrase(resHeader.statusCode)<<"\r\n";
+    responseStream<<"Content-Type: "<<resHeader.contentType<<"\r\n";
+    responseStream<<"Content-Length: "<<resHeader.contentLength<<"\r\n";
+    responseStream<<"Connection: close\r\n";
+    responseStream<<"\r\n";
+
+    std::string header=responseStream.str();
+    if(!sendAll(header.data(), header.size())){
+        std::cerr<<"Failed to send response header"<<std::endl;
+        return 1;
+    }
+    return 0;
+}
+
+int HttpServer::sendResponseBody(){
+    if(request.method=="HEAD") return 0;
+
+    if(resHeader.statusCode!=200){
+        if(!sendAll(resHeader.body.data(), resHeader.body.size())){
+            std::cerr<<"Failed to send response body"<<std::endl;
+            return 1;
+        }
+        return 0;
+    }
+
+    std::ifstream file(resHeader.filePath, std::ios::binary);
+    if(!file){
+        std::cerr<<"Failed to open "<<resHeader.filePath<<std::endl;
+        return 1;
+    }
+
+    char buffer[8192];
+    size_t remaining=resHeader.contentLength;
+    while(remaining>0 && file){
+        file.read(buffer, std::min(sizeof(buffer), remaining));
+        std::streamsize got=file.gcount();
+        if(got<=0) break;
+        if(!sendAll(buffer, got)){
+            std::cerr<<"Failed to send file data"<<std::endl;
+            return 1;
+        }
+        remaining-=got;
+    }
+    if(remaining>0){
+        std::cerr<<"File shorter than Content-Length"<<std::endl;
+        return 1;
+    }
+    return 0;
 }

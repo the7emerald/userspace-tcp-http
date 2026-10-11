@@ -9,4 +9,5 @@ int LOWpollClient(int clientFd, int timeoutMs);
 // bytes read, 0: peer closed, <0: error
 int LOWrecvClient(int clientFd, char* buf, unsigned long len);
 int LOWcloseServer(int listenFd);
+int LOWsendClient(int clientFd, const char* buf, unsigned long len);
 #endif

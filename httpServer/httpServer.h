@@ -30,6 +30,7 @@ private:
     int clientFd=-1;
 
     std::string reqHeader;
+    RequestLine request;
     ResponseHeader resHeader;
 
     static constexpr int HEADER_TIMEOUT_MS=10000;
@@ -40,7 +41,9 @@ private:
     void handleClient();
     int getRequestHeader();
     int parseRequestHeader();
+    bool sendAll(const char* data, size_t len);
     int sendResponseHeader();
+    int sendResponseBody();
     int closeClient();  
     static const char* getReasonPhrase(int code);
     static bool getFileSize(const std::string& path, size_t& size);
