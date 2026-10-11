@@ -1,6 +1,6 @@
 #!/bin/bash
 # Usage: sudo ./client/run-client URL [-o OUTFILE] [--log LOGFILE]
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/../httpClient" && pwd)"
-# build if needed; build output goes to stderr so stdout carries only the body
-make -s -C "$SRC" cli 1>&2 || exit 2
+# compile directly; build output goes to stderr so stdout carries only the body
+g++ -std=c++17 -O2 -Wall -o "$SRC/cli" "$SRC/cli.cpp" "$SRC/httpClient.cpp" 1>&2 || exit 2
 exec "$SRC/cli" "$@"
