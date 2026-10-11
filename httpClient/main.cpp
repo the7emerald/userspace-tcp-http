@@ -33,6 +33,9 @@ int main(){
         {"/cl", 0},
         {"/cl_extra", 0},
         {"/cl_zero", 0},
+        // header terminator split across recv calls
+        {"/hdr_split", 0},
+        {"/hdr_split_each", 0},
         {"/cl_trunc", 2},
         {"/redirect", 1},
         // {"/hang", 2},   // needs a receive timeout; takes a while
