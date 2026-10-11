@@ -21,6 +21,8 @@ public:
   std::uint32_t getSentUnAcked() const { return firstUnAckedSeq + (finAcked ? 1 : 0); }
 
   std::size_t bytesOnRoute() const { return dataNext - firstUnAckedSeq; }
+  bool isResending() const { return dataNext != sendMax; }
+  void rewind() { dataNext = firstUnAckedSeq; }
 
   bool hasUnsent() const { return bytes.size() > bytesOnRoute(); }
   std::size_t unsentBytes() const { return bytes.size() - bytesOnRoute(); }
@@ -35,6 +37,7 @@ private:
   std::deque<std::uint8_t> bytes;
   std::uint32_t firstUnAckedSeq = 0;
   std::uint32_t dataNext = 0;
+  std::uint32_t sendMax = 0;
   bool finSent = false;
   bool finAcked = false;
 };

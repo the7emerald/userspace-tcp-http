@@ -8,6 +8,7 @@
 #include <fstream>
 #include <random>
 #include <chrono>
+#include <string>
 
 #include "../ipv4/ipv4_socket.h"
 #include "../ipv4/ipv4_send_params.h"
@@ -20,11 +21,13 @@ public:
 
   int connect(std::uint32_t localAddress, std::uint32_t remoteAddress, std::uint16_t remotePort);
   void listen(std::uint16_t localPort);
+  void unlisten(std::uint16_t localPort);
   int accept(std::uint16_t localPort, int timeoutMs = -1);
   std::vector<std::uint8_t> recv(int fd, int timeoutMs = -1);
   bool send(int fd, const std::uint8_t *data, std::size_t length);
   bool isEndOfStream(int fd);
   void close(int fd);
+  bool openLog(const std::string &path);
 
 private:
   static constexpr std::uint16_t CLIENT_PORT_MIN = 61000;
@@ -58,7 +61,10 @@ private:
   int getFdForConnection(ConnectionTuple tuple);
   TCPConnection* getConnectionForFd(int fd);
   std::uint16_t sendPacket(TCPConnection &connection, TCPPacket &packet);
-  
+  void logSegment(const char *direction, std::uint32_t source, std::uint32_t destination,
+                  std::uint8_t ttl, std::uint16_t id, const TCPPacket &packet);
+
+  static std::string addressToString(std::uint32_t address);
   static int msUntilTimeout(Clock::time_point deadline);
   static std::optional<TCPPacket> IPToTCPPacket(const IPv4Packet &packet);
 

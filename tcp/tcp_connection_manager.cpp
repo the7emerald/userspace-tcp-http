@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <iomanip>
 
 #include "tcp_connection_manager.h"
 
@@ -49,7 +50,38 @@ std::uint16_t TCPConnectionManager::sendPacket(TCPConnection &connection, TCPPac
   sendParams.data = buffer.data();
   sendParams.dataLength = length;
 
-  return ipv4.send(sendParams);
+  std::uint16_t id = ipv4.send(sendParams);
+  logSegment("SEND", tuple.getLocalAddress(), tuple.getRemoteAddress(), sendParams.ttl, id, packet);
+  return id;
+}
+
+bool TCPConnectionManager::openLog(const std::string &path) {
+  logFile.open(path, std::ios::out | std::ios::trunc);
+  return logFile.is_open();
+}
+
+void TCPConnectionManager::logSegment(const char *direction, std::uint32_t source, std::uint32_t destination,
+                                      std::uint8_t ttl, std::uint16_t id, const TCPPacket &packet) {
+  if (!logFile.is_open()) return;
+
+  const TCPHeader &header = packet.getHeader();
+  std::optional<std::uint16_t> mss = header.getMss();
+
+  logFile << direction << ' ' << addressToString(source) << ':' << header.getSourcePort() << " > "
+          << addressToString(destination) << ':' << header.getDestinationPort()
+          << " ttl=" << static_cast<int>(ttl) << " id=" << id
+          << " seq=" << header.getSeqNumber() << " ack=" << header.getAckNumber()
+          << " flags=0x" << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(header.getFlags())
+          << std::dec << " win=" << header.getWindowSize() << " len=" << packet.getData().size()
+          << " mss=" << (mss ? std::to_string(*mss) : "-") << std::endl;
+}
+
+std::string TCPConnectionManager::addressToString(std::uint32_t address) {
+  in_addr ip {};
+  ip.s_addr = htonl(address);
+  char text[INET_ADDRSTRLEN];
+  inet_ntop(AF_INET, &ip, text, sizeof(text));
+  return text;
 }
 
 int TCPConnectionManager::msUntilTimeout(Clock::time_point deadline) {
@@ -88,6 +120,8 @@ void TCPConnectionManager::dispatch(const IPv4Packet &ipPacket) {
 
   if (fd < 0) return;
 
+  logSegment("RECV", ipHeader.getSourceAddress(), ipHeader.getDestinationAddress(), ipHeader.getTtl(),
+             ipHeader.getId(), *tcpPacket);
   handleSegment(*getConnectionForFd(fd), *tcpPacket);
 }
 
@@ -173,8 +207,8 @@ void TCPConnectionManager::onRetransmitTimeout(TCPConnection &connection) {
     case State::CLOSE_WAIT:
       if (connection.sendBuffer.bytesOnRoute() > 0) {
         onCongestionTimeout(connection);
-        sendDataSegment(connection, connection.sendBuffer.getSentUnAcked(),
-                        connection.sendBuffer.resendSegment(connection.peerMSS));
+        connection.sendBuffer.rewind();
+        sendData(connection);
       }
       break;
     default:
@@ -236,6 +270,7 @@ int TCPConnectionManager::connect(std::uint32_t localAddress, std::uint32_t remo
   TCPConnection *connection = getConnectionForFd(fd);
 
   connection->isn = randomiser();
+  connection->accepted = true;
   sendFlags(*connection, SYN, true);
 
   connection->retransmitAt = Clock::now() + RETRANSMIT_TIMEOUT;
@@ -284,6 +319,18 @@ void TCPConnectionManager::listen(std::uint16_t localPort) {
   listeningPorts.insert(localPort);
 }
 
+void TCPConnectionManager::unlisten(std::uint16_t localPort) {
+  listeningPorts.erase(localPort);
+
+  std::vector<ConnectionTuple> pending;
+  for (const auto &[fd, connection] : fdToConnection) {
+    if (!connection.accepted && connection.tuple.getLocalPort() == localPort) {
+      pending.push_back(connection.tuple);
+    }
+  }
+  for (const ConnectionTuple &tuple : pending) removeConnection(tuple);
+}
+
 int TCPConnectionManager::accept(std::uint16_t localPort, int timeoutMs) {
   bool forever = timeoutMs < 0;
   auto giveUpAt = Clock::now() + std::chrono::milliseconds(forever ? 0 : timeoutMs);
@@ -326,7 +373,7 @@ void TCPConnectionManager::handleConnected(TCPConnection &connection, const TCPP
 
     bool duplicate = !progressed && sending && packet.getData().empty() && !header.hasFlag(FIN) &&
                      header.getAckNumber() == connection.sendBuffer.getSentUnAcked() &&
-                     connection.sendBuffer.bytesOnRoute() > 0;
+                     connection.sendBuffer.bytesOnRoute() > 0 && !connection.sendBuffer.isResending();
 
     if (duplicate) onDuplicateAck(connection);
 
