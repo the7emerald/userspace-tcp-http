@@ -8,7 +8,12 @@
 #include <unordered_map>
 #include <cstring>
 #include <sstream>
+#include <sys/stat.h>
 
+bool HttpServer::canFindFile(const std::string& path){
+    struct stat st;
+    return stat(path.c_str(), &st)==0 && S_ISREG(st.st_mode);
+}
 
 std::string HttpServer::getContentType(const std::string& path){
     static const std::unordered_map<std::string, std::string> types={
@@ -38,6 +43,50 @@ std::string HttpServer::getContentType(const std::string& path){
 
     auto it=types.find(ext);
     return it!=types.end() ? it->second : defaultType;
+}
+
+const char* HttpServer::getReasonPhrase(int code){
+    switch(code){
+        case 200: return "OK";
+        case 400: return "Bad Request";
+        case 403: return "Forbidden";
+        case 404: return "Not Found";
+        case 501: return "Not Implemented";
+        default:  return "Internal Server Error";
+    }
+}
+
+bool HttpServer::getFileSize(const std::string& path, size_t& size){
+    struct stat st;
+    if(stat(path.c_str(), &st)!=0 || !S_ISREG(st.st_mode)) return false;
+    size=static_cast<size_t>(st.st_size);
+    return true;
+}
+
+void HttpServer::prepareResponse(){
+    resHeader.body.clear();
+    resHeader.contentLength=0;
+
+    resHeader.statusCode=resHeader.statusCode;
+    resHeader.contentType="text/html";
+    auto reqLine=checkValidRequestLine(reqHeader.substr(0, reqHeader.find("\r\n")));
+
+    if(reqLine.method=="HEAD" && reqLine.valid){
+        resHeader.body.clear();
+        resHeader.contentLength=0;
+        return;
+    }
+
+    if(resHeader.statusCode==200){
+        if(getFileSize(resHeader.filePath, resHeader.contentLength)){
+            resHeader.contentType=getContentType(resHeader.filePath);
+            return;
+        }
+        resHeader.statusCode=404;
+    }
+
+    resHeader.body="<html><head><title>"+std::to_string(resHeader.statusCode)+" "+getReasonPhrase(resHeader.statusCode)+"</title></head><body><h1>"+std::to_string(resHeader.statusCode)+" "+getReasonPhrase(resHeader.statusCode)+"</h1></body></html>\n";
+    resHeader.contentLength=resHeader.body.size();
 }
 
 HttpServer::HttpServer(int p, std::string r, std::string l){
@@ -86,7 +135,9 @@ void HttpServer::handleClient(){
         return;
     }
     parseRequestHeader();
-    // sendResponseHeader();
+    prepareResponse();
+    std::cerr<<"Response prepared: "<<resHeader.statusCode<<" "<<resHeader.contentType<<" "<<resHeader.contentLength<<std::endl;
+    std::cerr<<"Response body: "<<resHeader.body<<std::endl;
     closeClient();
 }
 
@@ -122,6 +173,57 @@ int HttpServer::getRequestHeader(){
     return 0;
 }
 
-int parseRequestHeader(){
-    return 0;
+RequestLine HttpServer::checkValidRequestLine(const std::string& reqLine){
+    std::istringstream iss(reqLine);
+    RequestLine request;
+    iss>>request.method>>request.path>>request.version;
+
+    if(request.method.empty() || request.path.empty() || request.version.empty()){
+        std::cerr<<"Invalid request line: "<<reqLine<<std::endl;
+    }
+
+    if(request.version!="HTTP/1.0" && request.version!="HTTP/1.1" && request.version!="HTTP/2.0" && request.version!="HTTP/3.0"){
+        std::cerr<<"Unsupported HTTP version: "<<request.version<<std::endl;
+    }
+
+    std::cerr<<"Valid request line: "<<reqLine<<std::endl;
+    request.valid=true;
+    return request;
+}
+
+int HttpServer::parseRequestHeader(){
+    std::string reqLine;
+    size_t pos=reqHeader.find("\r\n");
+    if(pos==std::string::npos) return resHeader.statusCode=400;
+    reqLine=reqHeader.substr(0, pos);
+
+    RequestLine parsedReqLine = checkValidRequestLine(reqLine);
+    if(!parsedReqLine.valid)return resHeader.statusCode=400;
+    if(parsedReqLine.path[0]!='/'){
+        std::cerr<<"Invalid request path: "<<parsedReqLine.path<<std::endl;
+        return resHeader.statusCode=400;
+    }
+    if(parsedReqLine.method!="GET" && parsedReqLine.method!="HEAD"){
+        std::cerr<<"Unsupported HTTP method: "<<parsedReqLine.method<<std::endl;
+        return resHeader.statusCode=501;
+    }
+    if(parsedReqLine.path.find("..")!=std::string::npos){
+        std::cerr<<"Directory traversal attempt: "<<parsedReqLine.path<<std::endl;
+        return resHeader.statusCode=403;
+    }
+
+    size_t queryStartPos = parsedReqLine.path.find('?');
+    std::string filePath = rootDir+ parsedReqLine.path.substr(0, queryStartPos);
+    if(filePath.back()=='/'){
+        filePath+="index.html";
+    }
+
+    if(!canFindFile(filePath)){
+        std::cerr<<"File not found: "<<filePath<<std::endl;
+        return resHeader.statusCode=404;
+    }
+
+    resHeader.filePath=filePath;
+    std::cerr<<"File found: "<<filePath<<std::endl;
+    return resHeader.statusCode=200;
 }
