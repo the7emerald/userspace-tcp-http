@@ -1,0 +1,6 @@
+#!/bin/bash
+# Usage: sudo ./server/run-server [-p PORT] [-d DOCROOT] [--log LOGFILE]
+SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/../httpServer" && pwd)"
+# build if needed; build output goes to stderr so stdout stays clean
+make -s -C "$SRC" server 1>&2 || exit 2
+exec "$SRC/server" "$@"

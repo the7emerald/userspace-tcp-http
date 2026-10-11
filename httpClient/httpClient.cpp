@@ -164,32 +164,38 @@ int HttpClient::recvRes(){
     char buffer[4096];
 
     bool headerFinished=false;
-    std::ostringstream headerStream,bodySteam;
+    std::string header;
+    std::ostringstream bodySteam;
 
     ssize_t recvedBytes;
 
     do {
-        recvedBytes = recv(socketFd, buffer, sizeof(buffer)-1, 0);
+        recvedBytes = recv(socketFd, buffer, sizeof(buffer), 0);
         if(recvedBytes<0){
             logMsg("Error reading response");
             return 2;
         }
-        buffer[recvedBytes] = '\0';
 
         if (!headerFinished) {
-            if(std::strstr(buffer, "\r\n\r\n")!=nullptr){
-                ssize_t bytesToHeaderEnd = std::strstr(buffer, "\r\n\r\n") - buffer + 4;
-                headerStream.write(buffer, bytesToHeaderEnd);
-                
-                headerFinished=true;
-                parseResHeaders(headerStream.str());
+            size_t searchFrom = header.size()>3 ? header.size()-3 : 0;
+            header.append(buffer, recvedBytes);
+            size_t headerEnd = header.find("\r\n\r\n", searchFrom);
+            if(headerEnd!=std::string::npos){
+                headerEnd += 4;
+                std::string leftover = header.substr(headerEnd);
+                header.resize(headerEnd);
 
-                bodySteam.write(buffer + bytesToHeaderEnd, recvedBytes - bytesToHeaderEnd);
-                parseResBody(&bodySteam, recvedBytes - bytesToHeaderEnd);
+                headerFinished=true;
+                parseResHeaders(header);
+
+                bool bodyAlreadyComplete = resHeader.bodyState==ResHeader::BodyState::CONTENT_LENGTH && resHeader.contentLength==0;
+                if(leftover.empty() && !bodyAlreadyComplete) continue;
+
+                bodySteam.write(leftover.data(), leftover.size());
+                parseResBody(&bodySteam, leftover.size());
                 if(resBody.complete || resBody.invalid) break;
                 continue;
             }
-            headerStream.write(buffer, recvedBytes);
         }
         else{
             bodySteam.write(buffer, recvedBytes);
@@ -204,7 +210,7 @@ int HttpClient::recvRes(){
         return 2;
     }
     
-    logMsg("Response header received:\n"+headerStream.str());
+    logMsg("Response header received:\n"+header);
     logMsg("Response body received: "+std::to_string(resBody.length)+" bytes");
     return 0;
 }
