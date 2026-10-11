@@ -20,23 +20,21 @@ IPv4::~IPv4() {
 }
 
 std::uint16_t IPv4::send(const IPv4SendParams &packet) {
-  IPv4Header header {};
-  header.versionHeaderLength = (4 << 4) | (IPv4Header::TOTAL_BYTES / 4);
-  header.typeOfService = 0;
+  IPv4Header header;
 
   if (packet.dataLength > MAX_SEND_SIZE - IPv4Header::TOTAL_BYTES) {
     throw std::runtime_error("Packet exceeds maximum packet size");
   }
-  header.length = static_cast<std::uint16_t>(IPv4Header::TOTAL_BYTES + packet.dataLength);
+  header.setLength(static_cast<std::uint16_t>(IPv4Header::TOTAL_BYTES + packet.dataLength));
 
-  header.id = nextId++;
+  header.setId(nextId++);
   if (nextId == 0) nextId = 1;
 
-  header.flags = 0x4000;
-  header.ttl = packet.ttl;
-  header.upperLayerProtocol = this->protocol;
-  header.sourceAddress = packet.sourceAddress;
-  header.destinationAddress = packet.destinationAddress;
+  header.setFlags(IPv4Header::DONT_FRAGMENT);
+  header.setTtl(packet.ttl);
+  header.setProtocol(this->protocol);
+  header.setSourceAddress(packet.sourceAddress);
+  header.setDestinationAddress(packet.destinationAddress);
 
   header.setChecksum();
 
@@ -46,12 +44,12 @@ std::uint16_t IPv4::send(const IPv4SendParams &packet) {
 
   sockaddr_in destination {};
   destination.sin_family = AF_INET;
-  destination.sin_addr.s_addr = htonl(header.destinationAddress);
+  destination.sin_addr.s_addr = htonl(header.getDestinationAddress());
 
   sendto(fd, buffer, packet.dataLength + IPv4Header::TOTAL_BYTES, 0, 
     reinterpret_cast<sockaddr*>(&destination), sizeof(destination));
 
-  return header.id;
+  return header.getId();
 }
 
 std::optional<IPv4Packet> IPv4::receive(const int timeout) {
@@ -78,8 +76,8 @@ std::optional<IPv4Packet> IPv4::receive(const int timeout) {
     return std::nullopt;
   }
 
-  std::size_t dataLength = packet.header.length - packet.header.headerBytes();
-  std::uint8_t* dataStart = buffer + packet.header.headerBytes();
+  std::size_t dataLength = packet.header.getLength() - packet.header.getHeaderBytes();
+  std::uint8_t* dataStart = buffer + packet.header.getHeaderBytes();
   packet.data.assign(dataStart, dataStart + dataLength);
 
   return packet;

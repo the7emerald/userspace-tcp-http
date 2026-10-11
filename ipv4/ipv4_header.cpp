@@ -48,10 +48,10 @@ bool IPv4Header::fromBuffer(const std::uint8_t *buffer, std::size_t bytesReceive
   getFromBuffer(buffer, currentByte, sourceAddress);
   getFromBuffer(buffer, currentByte, destinationAddress);
 
-  if (version() != 4) return false;
-  if (headerBytes() < TOTAL_BYTES || headerBytes() > bytesReceived) return false;
-  if (length < headerBytes() || length > bytesReceived) return false;
-  if (!isChecksumValid(buffer, headerBytes())) return false;
+  if (getVersion() != 4) return false;
+  if (getHeaderBytes() < TOTAL_BYTES || getHeaderBytes() > bytesReceived) return false;
+  if (length < getHeaderBytes() || length > bytesReceived) return false;
+  if (!isChecksumValid(buffer, getHeaderBytes())) return false;
 
   return true;
 }

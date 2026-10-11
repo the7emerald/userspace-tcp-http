@@ -19,7 +19,7 @@
 
 class IPv4 {
 public:
-  explicit IPv4(std::uint8_t protocol);
+  IPv4(std::uint8_t protocol);
   ~IPv4();
   std::uint16_t send(const IPv4SendParams &packet);
   std::optional<IPv4Packet> receive(const int timeout = -1);

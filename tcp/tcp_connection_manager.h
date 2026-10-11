@@ -1,0 +1,68 @@
+#ifndef TCP_CONNECTION_MANAGER_H
+#define TCP_CONNECTION_MANAGER_H
+
+#include <cstdint>
+#include <map>
+#include <unordered_map>
+#include <set>
+#include <fstream>
+#include <random>
+#include <chrono>
+
+#include "../ipv4/ipv4_socket.h"
+#include "../ipv4/ipv4_send_params.h"
+#include "tcp_connection.h"
+#include "tcp_packet.h"
+
+class TCPConnectionManager {
+public:
+  TCPConnectionManager();
+
+  int connect(std::uint32_t localAddress, std::uint32_t remoteAddress, std::uint16_t remotePort);
+
+  void listen(std::uint16_t localPort);
+
+  int accept(std::uint16_t localPort, int timeoutMs = -1);
+
+private:
+  static constexpr std::uint16_t CLIENT_PORT_MIN = 61000;
+  static constexpr std::uint16_t CLIENT_PORT_MAX = 65535;
+  static constexpr std::uint16_t OUR_MSS = 1460;
+  static constexpr std::uint16_t DEFAULT_MSS = 536;
+  static constexpr std::uint16_t RECEIVE_WINDOW = 65535;
+
+  using Clock = std::chrono::steady_clock;
+
+  std::mt19937 randomiser {std::random_device{}()};
+  std::set<std::uint16_t> listeningPorts;
+
+  IPv4 ipv4 {IPPROTO_TCP};
+
+  int nextFd = 1;
+
+  std::map<ConnectionTuple, int> connectionToFd;
+  std::unordered_map<int, TCPConnection> fdToConnection;
+
+  std::ofstream logFile;
+
+  int addConnection(ConnectionTuple tuple, State state);
+  bool removeConnection(ConnectionTuple tuple);
+  int getFdForConnection(ConnectionTuple tuple);
+  TCPConnection* getConnectionForFd(int fd);
+  std::uint16_t sendPacket(TCPConnection &connection, TCPPacket &packet);
+  
+  static int msUntilTimeout(Clock::time_point deadline);
+  static std::optional<TCPPacket> IPToTCPPacket(const IPv4Packet &packet);
+
+  // Waits for one packet until the deadline; nullopt waits until a packet arrives
+  void step(std::optional<Clock::time_point> deadline);
+  void handleSegment(TCPConnection &connection, const TCPPacket &packet);
+
+  void sendFlags(TCPConnection &connection, std::uint8_t flags, bool mss);
+  void handleSynSent(TCPConnection &connection, const TCPPacket &packet);
+
+  void handleSynRecv(TCPConnection &connection, const TCPPacket &packet);
+
+};
+
+#endif // TCP_CONNECTION_MANAGER_H

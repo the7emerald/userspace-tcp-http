@@ -1,0 +1,39 @@
+#ifndef TCP_CONNECTION_H
+#define TCP_CONNECTION_H
+
+#include "tcp_connection_tuple.h"
+#include "tcp_recv_buffer.h"
+#include "tcp_send_buffer.h"
+
+enum class State {
+  CLOSED, 
+  SYN_SENT,
+  ESTABLISHED,
+  FIN_WAIT_1,
+  FIN_WAIT_2,
+  TIME_WAIT,
+  LISTEN,
+  SYN_RCVD,
+  CLOSE_WAIT,
+  LAST_ACK,
+};
+
+struct TCPConnection {
+  ConnectionTuple tuple {};
+  State state {State::CLOSED};
+
+  std::uint32_t isn = 0;
+
+  std::uint16_t peerMSS = 536;
+  std::uint16_t peerWindow = 0;
+
+  RecvBuffer recvBuffer;
+  SendBuffer sendBuffer;
+
+  bool synAckSent = false;
+
+  bool accepted = false;
+
+};
+
+#endif // TCP_CONNECTION_H
