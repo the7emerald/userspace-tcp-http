@@ -144,7 +144,7 @@ int HttpServer::getRequestHeader(){
     std::cerr<<"get request header "<<clientFd<<std::endl;
 
     const auto deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(HEADER_TIMEOUT_MS);
-    std::ostringstream headerStream;
+    reqHeader.clear();
 
     char buffer[4096];
     do{
@@ -160,29 +160,43 @@ int HttpServer::getRequestHeader(){
             return 1;
         }
 
-        int rcvedBytes=LOWrecvClient(clientFd, buffer, sizeof(buffer)-1);
+        int rcvedBytes=LOWrecvClient(clientFd, buffer, sizeof(buffer));
         if(rcvedBytes<=0) return 1;
-        buffer[rcvedBytes]='\0';
-        headerStream.write(buffer, rcvedBytes);
+        reqHeader.append(buffer, rcvedBytes);
     }
-    while(std::strstr(buffer, "\r\n\r\n")==nullptr);
+    while(reqHeader.find("\r\n\r\n")==std::string::npos);
 
-    reqHeader=headerStream.str();
     std::cerr<<"Request header received:\n"<<reqHeader<<std::endl;
     return 0;
 }
 
 RequestLine HttpServer::checkValidRequestLine(const std::string& reqLine){
-    std::istringstream iss(reqLine);
     RequestLine request;
-    iss>>request.method>>request.path>>request.version;
+    request.valid=false;
+
+    size_t sp1=reqLine.find(' ');
+    if(sp1==std::string::npos){
+        std::cerr<<"Invalid request line: "<<reqLine<<std::endl;
+        return request;
+    }
+    size_t sp2=reqLine.find(' ', sp1+1);
+    if(sp2==std::string::npos){
+        std::cerr<<"Invalid request line: "<<reqLine<<std::endl;
+        return request;
+    }
+    
+    request.method=reqLine.substr(0, sp1);
+    request.path=reqLine.substr(sp1+1, sp2-sp1-1);
+    request.version=reqLine.substr(sp2+1);
 
     if(request.method.empty() || request.path.empty() || request.version.empty()){
         std::cerr<<"Invalid request line: "<<reqLine<<std::endl;
+        return request;
     }
 
     if(request.version!="HTTP/1.0" && request.version!="HTTP/1.1" && request.version!="HTTP/2.0" && request.version!="HTTP/3.0"){
         std::cerr<<"Unsupported HTTP version: "<<request.version<<std::endl;
+        return request;
     }
 
     std::cerr<<"Valid request line: "<<reqLine<<std::endl;
@@ -208,14 +222,23 @@ int HttpServer::parseRequestHeader(){
         std::cerr<<"Unsupported HTTP method: "<<parsedReqLine.method<<std::endl;
         return resHeader.statusCode=501;
     }
-    if(parsedReqLine.path.find("..")!=std::string::npos){
-        std::cerr<<"Directory traversal attempt: "<<parsedReqLine.path<<std::endl;
-        return resHeader.statusCode=403;
-    }
 
     size_t queryStartPos = parsedReqLine.path.find('?');
-    std::string filePath = rootDir+ parsedReqLine.path.substr(0, queryStartPos);
-    if(filePath.back()=='/'){
+    std::string queryFree = parsedReqLine.path.substr(0, queryStartPos);
+
+    size_t doubleDotPos=queryFree.find("/..");
+    while(doubleDotPos!=std::string::npos){
+        if(queryFree.size()==doubleDotPos+3 || queryFree[doubleDotPos+3]=='/'){
+            std::cerr<<"Directory traversal attempt: "<<queryFree<<std::endl;
+            return resHeader.statusCode=403;
+        }
+        doubleDotPos=queryFree.find("/..", doubleDotPos+3);
+    }
+
+    std::string filePath = rootDir+ queryFree;
+    struct stat st;
+    if(filePath.back()=='/' || (stat(filePath.c_str(), &st)==0 && S_ISDIR(st.st_mode))){
+        if(filePath.back()!='/') filePath+='/';
         filePath+="index.html";
     }
 
