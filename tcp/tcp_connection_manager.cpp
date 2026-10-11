@@ -368,6 +368,7 @@ void TCPConnectionManager::handleConnected(TCPConnection &connection, const TCPP
   }
 
   if (header.hasFlag(ACK) && !header.hasFlag(SYN)) {
+    std::uint32_t unAckedBefore = connection.sendBuffer.getSentUnAcked();
     bool progressed = connection.sendBuffer.acknowledge(header.getAckNumber());
     bool sending = connection.state == State::ESTABLISHED || connection.state == State::CLOSE_WAIT;
 
@@ -378,7 +379,7 @@ void TCPConnectionManager::handleConnected(TCPConnection &connection, const TCPP
     if (duplicate) onDuplicateAck(connection);
 
     if (progressed && sending) {
-      onNewAck(connection);
+      onNewAck(connection, header.getAckNumber(), header.getAckNumber() - unAckedBefore);
       connection.retransmitAt.reset();
       connection.giveUpAt = Clock::now() + SEND_TIMEOUT;
       sendData(connection);
@@ -541,11 +542,15 @@ void TCPConnectionManager::startCongestionControl(TCPConnection &connection) {
   connection.inFastRecovery = false;
 }
 
-void TCPConnectionManager::onNewAck(TCPConnection &connection) {
+void TCPConnectionManager::onNewAck(TCPConnection &connection, std::uint32_t ackNumber, std::uint32_t bytesAcked) {
   std::uint32_t mss = connection.peerMSS;
   connection.dupAckCount = 0;
 
-  if (connection.inFastRecovery) {
+  if (connection.inFastRecovery && static_cast<std::int32_t>(ackNumber - connection.recoverySeq) < 0) {
+    sendDataSegment(connection, connection.sendBuffer.getSentUnAcked(), connection.sendBuffer.resendSegment(mss));
+    connection.cwnd -= std::min(connection.cwnd, bytesAcked);
+    connection.cwnd += mss;
+  } else if (connection.inFastRecovery) {
     connection.cwnd = connection.ssthresh;
     connection.inFastRecovery = false;
   } else if (connection.cwnd < connection.ssthresh) {
@@ -559,17 +564,18 @@ void TCPConnectionManager::onDuplicateAck(TCPConnection &connection) {
   std::uint32_t mss = connection.peerMSS;
   connection.dupAckCount++;
 
-  if (connection.dupAckCount == DUP_ACK_THRESHOLD) {
+  if (connection.inFastRecovery) {
+    connection.cwnd += mss;
+    sendData(connection);
+  } else if (connection.dupAckCount == DUP_ACK_THRESHOLD) {
     std::uint32_t inFlight = static_cast<std::uint32_t>(connection.sendBuffer.bytesOnRoute());
     connection.ssthresh = std::max<std::uint32_t>(inFlight / 2, 2 * mss);
     sendDataSegment(connection, connection.sendBuffer.getSentUnAcked(),
                     connection.sendBuffer.resendSegment(mss));
     connection.cwnd = connection.ssthresh + DUP_ACK_THRESHOLD * mss;
     connection.inFastRecovery = true;
+    connection.recoverySeq = connection.sendBuffer.getSendMax();
     connection.retransmitAt = Clock::now() + RETRANSMIT_TIMEOUT;
-  } else if (connection.dupAckCount > DUP_ACK_THRESHOLD && connection.inFastRecovery) {
-    connection.cwnd += mss;
-    sendData(connection);
   }
 }
 

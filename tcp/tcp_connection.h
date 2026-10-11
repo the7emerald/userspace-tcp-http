@@ -33,6 +33,7 @@ struct TCPConnection {
   std::uint32_t ssthresh = 65535;
   std::uint32_t dupAckCount = 0;
   bool inFastRecovery = false;
+  std::uint32_t recoverySeq = 0;
 
   RecvBuffer recvBuffer;
   SendBuffer sendBuffer;

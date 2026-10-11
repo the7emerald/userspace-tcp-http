@@ -85,7 +85,7 @@ private:
   void sendDataSegment(TCPConnection &connection, std::uint32_t seq, std::vector<std::uint8_t> payload);
 
   void startCongestionControl(TCPConnection &connection);
-  void onNewAck(TCPConnection &connection);
+  void onNewAck(TCPConnection &connection, std::uint32_t ackNumber, std::uint32_t bytesAcked);
   void onDuplicateAck(TCPConnection &connection);
   void onCongestionTimeout(TCPConnection &connection);
 };

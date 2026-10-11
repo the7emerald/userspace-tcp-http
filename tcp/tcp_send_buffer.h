@@ -21,6 +21,7 @@ public:
   std::uint32_t getSentUnAcked() const { return firstUnAckedSeq + (finAcked ? 1 : 0); }
 
   std::size_t bytesOnRoute() const { return dataNext - firstUnAckedSeq; }
+  std::uint32_t getSendMax() const { return sendMax; }
   bool isResending() const { return dataNext != sendMax; }
   void rewind() { dataNext = firstUnAckedSeq; }
 
