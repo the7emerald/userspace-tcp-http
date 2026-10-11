@@ -4,9 +4,11 @@
 #include "tcp_send_buffer.h"
 
 void SendBuffer::start(std::uint32_t firstSeqNum) {
-  sentUnAcked = firstSeqNum;
-  sendNext = firstSeqNum;
+  firstUnAckedSeq = firstSeqNum;
+  dataNext = firstSeqNum;
   bytes.clear();
+  finSent = false;
+  finAcked = false;
 }
 
 std::size_t SendBuffer::append(const std::uint8_t *data, std::size_t length) {
@@ -21,7 +23,7 @@ std::vector<std::uint8_t> SendBuffer::nextSegment(std::size_t maxLength)  {
   std::size_t length = std::min(maxLength, bytes.size() - offset);
 
   std::vector<std::uint8_t> segment(bytes.begin() + offset, bytes.begin() + offset + length);
-  sendNext += length;
+  dataNext += length;
   return segment;
 }
 
@@ -32,10 +34,14 @@ std::vector<std::uint8_t> SendBuffer::resendSegment(std::size_t maxLength) {
 }
 
 bool SendBuffer::acknowledge(std::uint32_t ackNum) {
-  std::uint32_t acked = ackNum - sentUnAcked;
-  if (acked == 0 || acked > bytesOnRoute()) return false;
+  std::uint32_t acked = ackNum - getSentUnAcked();
+  std::uint32_t outstanding = getSendNext() - getSentUnAcked();
+  if (acked == 0 || acked > outstanding) return false;
 
-  bytes.erase(bytes.begin(), bytes.begin() + acked);
-  sentUnAcked = ackNum;
+  std::size_t dataAcked = std::min<std::size_t>(acked, bytesOnRoute());
+  bytes.erase(bytes.begin(), bytes.begin() + dataAcked);
+  firstUnAckedSeq += dataAcked;
+
+  if (finSent && ackNum == getSendNext()) finAcked = true;
   return true;
 }

@@ -1,6 +1,9 @@
 #ifndef TCP_CONNECTION_H
 #define TCP_CONNECTION_H
 
+#include <chrono>
+#include <optional>
+
 #include "tcp_connection_tuple.h"
 #include "tcp_recv_buffer.h"
 #include "tcp_send_buffer.h"
@@ -11,14 +14,14 @@ enum class State {
   ESTABLISHED,
   FIN_WAIT_1,
   FIN_WAIT_2,
-  TIME_WAIT,
-  LISTEN,
   SYN_RCVD,
   CLOSE_WAIT,
   LAST_ACK,
 };
 
 struct TCPConnection {
+  using TimePoint = std::chrono::steady_clock::time_point;
+
   ConnectionTuple tuple {};
   State state {State::CLOSED};
 
@@ -26,6 +29,7 @@ struct TCPConnection {
 
   std::uint16_t peerMSS = 536;
   std::uint16_t peerWindow = 0;
+  std::uint32_t cwnd = 65535;
 
   RecvBuffer recvBuffer;
   SendBuffer sendBuffer;
@@ -34,6 +38,9 @@ struct TCPConnection {
 
   bool accepted = false;
 
+  std::optional<TimePoint> retransmitAt;
+  std::optional<TimePoint> giveUpAt;
+  bool timedOut = false;
 };
 
 #endif // TCP_CONNECTION_H

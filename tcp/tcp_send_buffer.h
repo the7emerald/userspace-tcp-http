@@ -15,16 +15,27 @@ public:
   std::vector<std::uint8_t> resendSegment(std::size_t maxLength);
   bool acknowledge(std::uint32_t ackNum);
 
-  std::uint32_t getSentUnAcked() const { return sentUnAcked; }
-  std::uint32_t getSendNext() const { return sendNext; }
-  std::size_t bytesOnRoute() const { return sendNext - sentUnAcked; }
+  std::uint32_t getSendNext() const { return dataNext + (finSent ? 1 : 0); }
+
+  std::uint32_t getSeqNum(bool isFin) const { return isFin ? dataNext : getSendNext(); }
+  std::uint32_t getSentUnAcked() const { return firstUnAckedSeq + (finAcked ? 1 : 0); }
+
+  std::size_t bytesOnRoute() const { return dataNext - firstUnAckedSeq; }
+
+  bool hasUnsent() const { return bytes.size() > bytesOnRoute(); }
+
+  bool getFinSent() const { return finSent; }
+  bool getFinAcked() const { return finAcked; }
+  void markFinSent() { finSent = true; }
 
 private:
   static constexpr std::size_t MAX_BUFFER_SIZE = 128 * 1024;
 
   std::deque<std::uint8_t> bytes;
-  std::uint32_t sentUnAcked = 0;
-  std::uint32_t sendNext = 0;
+  std::uint32_t firstUnAckedSeq = 0;
+  std::uint32_t dataNext = 0;
+  bool finSent = false;
+  bool finAcked = false;
 };
 
 #endif // TCP_SEND_BUFFER_H

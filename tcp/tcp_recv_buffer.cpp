@@ -1,10 +1,11 @@
 #include "tcp_recv_buffer.h"
 
 void RecvBuffer::start(std::uint32_t firstSeqNum) {
-  recvNext = firstSeqNum;
+  dataNext = firstSeqNum;
   windowStart = firstSeqNum;
   window.clear();
   present.clear();
+  finSeq.reset();
 }
 
 void RecvBuffer::append(std::uint32_t seqNum, const std::vector<std::uint8_t>& data) {
@@ -20,8 +21,8 @@ void RecvBuffer::append(std::uint32_t seqNum, const std::vector<std::uint8_t>& d
     present[offset] = true;
   }
 
-  while (recvNext - windowStart < window.size() && present[recvNext - windowStart]) {
-    ++recvNext;
+  while (dataNext - windowStart < window.size() && present[dataNext - windowStart]) {
+    ++dataNext;
   }
 }
 
@@ -29,7 +30,7 @@ std::vector<std::uint8_t> RecvBuffer::read(std::size_t maxLength) {
   std::vector<std::uint8_t> result;
   std::size_t bytesRead = 0;
 
-  while (bytesRead < maxLength && !window.empty() && bytesRead < recvNext - windowStart) {
+  while (bytesRead < maxLength && !window.empty() && bytesRead < dataNext - windowStart) {
     result.push_back(window.front());
     window.pop_front();
     present.pop_front();

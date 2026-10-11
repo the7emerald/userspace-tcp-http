@@ -19,10 +19,12 @@ public:
   TCPConnectionManager();
 
   int connect(std::uint32_t localAddress, std::uint32_t remoteAddress, std::uint16_t remotePort);
-
   void listen(std::uint16_t localPort);
-
   int accept(std::uint16_t localPort, int timeoutMs = -1);
+  std::vector<std::uint8_t> recv(int fd, int timeoutMs = -1);
+  bool send(int fd, const std::uint8_t *data, std::size_t length);
+  bool isEndOfStream(int fd);
+  void close(int fd);
 
 private:
   static constexpr std::uint16_t CLIENT_PORT_MIN = 61000;
@@ -30,6 +32,10 @@ private:
   static constexpr std::uint16_t OUR_MSS = 1460;
   static constexpr std::uint16_t DEFAULT_MSS = 536;
   static constexpr std::uint16_t RECEIVE_WINDOW = 65535;
+
+  static constexpr std::chrono::seconds RETRANSMIT_TIMEOUT {1};
+  static constexpr std::chrono::seconds HANDSHAKE_TIMEOUT {6};
+  static constexpr std::chrono::seconds SEND_TIMEOUT {10};
 
   using Clock = std::chrono::steady_clock;
 
@@ -54,15 +60,21 @@ private:
   static int msUntilTimeout(Clock::time_point deadline);
   static std::optional<TCPPacket> IPToTCPPacket(const IPv4Packet &packet);
 
-  // Waits for one packet until the deadline; nullopt waits until a packet arrives
   void step(std::optional<Clock::time_point> deadline);
+  void dispatch(const IPv4Packet &ipPacket);
   void handleSegment(TCPConnection &connection, const TCPPacket &packet);
+
+  std::optional<Clock::time_point> nextTimer() const;
+  void checkTimers();
+  void onRetransmitTimeout(TCPConnection &connection);
 
   void sendFlags(TCPConnection &connection, std::uint8_t flags, bool mss);
   void handleSynSent(TCPConnection &connection, const TCPPacket &packet);
-
   void handleSynRecv(TCPConnection &connection, const TCPPacket &packet);
+  void handleConnected(TCPConnection &connection, const TCPPacket &packet);
 
+  void sendData(TCPConnection &connection);
+  void sendDataSegment(TCPConnection &connection, std::uint32_t seq, std::vector<std::uint8_t> payload);
 };
 
 #endif // TCP_CONNECTION_MANAGER_H

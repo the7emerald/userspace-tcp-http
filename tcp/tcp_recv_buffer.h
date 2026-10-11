@@ -1,10 +1,11 @@
 #ifndef TCP_RECV_BUFFER_H
 #define TCP_RECV_BUFFER_H
 
-#include <deque>
-#include <vector>
-
+#include <cstddef>
 #include <cstdint>
+#include <deque>
+#include <optional>
+#include <vector>
 
 class RecvBuffer {
 public:
@@ -12,16 +13,24 @@ public:
   void append(std::uint32_t seqNum, const std::vector<std::uint8_t>& data);
   std::vector<std::uint8_t> read(std::size_t maxLength);
 
-  std::uint32_t getRecvNext() const { return recvNext; }
-  
+  std::uint32_t getRecvNext() const { return dataNext + (finReached() ? 1 : 0); }
+
+  bool hasData() const { return dataNext != windowStart; }
+
+  void setFin(std::uint32_t seq) { finSeq = seq; }
+  bool finReached() const { return finSeq && dataNext == *finSeq; }
+  bool isFinished() const { return finReached() && !hasData(); }
+
 private:
-  static constexpr std::size_t MAX_WINDOW_SIZE = 128 * 1024;  
+  static constexpr std::size_t MAX_WINDOW_SIZE = 128 * 1024;
 
-  std::uint32_t recvNext;
-  std::uint32_t windowStart;
+  std::uint32_t dataNext = 0;
+  std::uint32_t windowStart = 0;
 
-  std::deque<uint8_t> window;
+  std::deque<std::uint8_t> window;
   std::deque<bool> present;
+
+  std::optional<std::uint32_t> finSeq;
 };
 
 #endif // TCP_RECV_BUFFER_H

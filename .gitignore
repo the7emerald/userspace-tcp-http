@@ -1,3 +1,5 @@
 *.pdf
 token
 httpClient/cli
+testenv/
+tests/
