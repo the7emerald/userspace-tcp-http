@@ -30,6 +30,9 @@ struct TCPConnection {
   std::uint16_t peerMSS = 536;
   std::uint16_t peerWindow = 0;
   std::uint32_t cwnd = 65535;
+  std::uint32_t ssthresh = 65535;
+  std::uint32_t dupAckCount = 0;
+  bool inFastRecovery = false;
 
   RecvBuffer recvBuffer;
   SendBuffer sendBuffer;

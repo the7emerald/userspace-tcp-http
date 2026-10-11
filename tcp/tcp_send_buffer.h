@@ -23,6 +23,7 @@ public:
   std::size_t bytesOnRoute() const { return dataNext - firstUnAckedSeq; }
 
   bool hasUnsent() const { return bytes.size() > bytesOnRoute(); }
+  std::size_t unsentBytes() const { return bytes.size() - bytesOnRoute(); }
 
   bool getFinSent() const { return finSent; }
   bool getFinAcked() const { return finAcked; }

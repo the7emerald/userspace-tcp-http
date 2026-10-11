@@ -32,6 +32,8 @@ private:
   static constexpr std::uint16_t OUR_MSS = 1460;
   static constexpr std::uint16_t DEFAULT_MSS = 536;
   static constexpr std::uint16_t RECEIVE_WINDOW = 65535;
+  static constexpr std::uint32_t INITIAL_CWND_SEGMENTS = 2;
+  static constexpr std::uint32_t DUP_ACK_THRESHOLD = 3;
 
   static constexpr std::chrono::seconds RETRANSMIT_TIMEOUT {1};
   static constexpr std::chrono::seconds HANDSHAKE_TIMEOUT {6};
@@ -75,6 +77,11 @@ private:
 
   void sendData(TCPConnection &connection);
   void sendDataSegment(TCPConnection &connection, std::uint32_t seq, std::vector<std::uint8_t> payload);
+
+  void startCongestionControl(TCPConnection &connection);
+  void onNewAck(TCPConnection &connection);
+  void onDuplicateAck(TCPConnection &connection);
+  void onCongestionTimeout(TCPConnection &connection);
 };
 
 #endif // TCP_CONNECTION_MANAGER_H
