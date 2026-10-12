@@ -3,4 +3,4 @@
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # build via the Makefile; build output goes to stderr so stdout stays clean
 make -s -C "$ROOT" server 1>&2 || exit 2
-exec "$ROOT/httpServer/server" "$@"
+exec "$ROOT/build/server" "$@"

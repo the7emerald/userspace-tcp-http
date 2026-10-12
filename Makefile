@@ -2,14 +2,14 @@ CXX      = g++
 CXXFLAGS = -std=c++17 -O2 -Wall
 BUILD    = build
 
-NET_SRCS    = $(wildcard tcp/*.cpp) $(wildcard ipv4/*.cpp)
-CLIENT_SRCS = httpClient/cli.cpp httpClient/httpClient.cpp $(NET_SRCS)
-SERVER_SRCS = httpServer/main.cpp httpServer/httpServer.cpp $(NET_SRCS)
-TEST_SRCS   = httpClient/main.cpp httpClient/httpClient.cpp $(NET_SRCS)
+NET_SRCS    = $(wildcard src/tcp/*.cpp) $(wildcard src/ipv4/*.cpp)
+CLIENT_SRCS = src/httpClient/cli.cpp src/httpClient/httpClient.cpp $(NET_SRCS)
+SERVER_SRCS = src/httpServer/main.cpp src/httpServer/httpServer.cpp $(NET_SRCS)
+TEST_SRCS   = src/httpClient/main.cpp src/httpClient/httpClient.cpp $(NET_SRCS)
 
-CLIENT_BIN = httpClient/cli
-SERVER_BIN = httpServer/server
-TEST_BIN   = httpClient/testclient
+CLIENT_BIN = build/cli
+SERVER_BIN = build/server
+TEST_BIN   = build/testclient
 
 objs = $(patsubst %.cpp,$(BUILD)/%.o,$(1))
 
@@ -36,4 +36,4 @@ $(BUILD)/%.o: %.cpp
 clean:
 	rm -rf $(BUILD) $(CLIENT_BIN) $(SERVER_BIN) $(TEST_BIN)
 
--include $(wildcard $(BUILD)/*/*.d)
+-include $(wildcard $(BUILD)/src/*/*.d)

@@ -1,7 +1,11 @@
 *.pdf
+!report.pdf
+A3_*.zip
 token
 httpClient/cli
 httpServer/server
+src/httpClient/cli
+src/httpServer/server
 testenv/
 tests/
 build/

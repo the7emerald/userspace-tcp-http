@@ -3,4 +3,4 @@
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # build via the Makefile; build output goes to stderr so stdout carries only the body
 make -s -C "$ROOT" client 1>&2 || exit 2
-exec "$ROOT/httpClient/cli" "$@"
+exec "$ROOT/build/cli" "$@"
