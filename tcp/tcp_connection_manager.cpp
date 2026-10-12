@@ -602,6 +602,7 @@ ssize_t TCPConnectionManager::send(int fd, const std::uint8_t *data, std::size_t
 void TCPConnectionManager::startCongestionControl(TCPConnection &connection) {
   connection.cwnd = INITIAL_CWND_SEGMENTS * connection.peerMSS;
   connection.ssthresh = RecvBuffer::ADVERTISED_WINDOW;
+  connection.ackedThisRound = 0;
   connection.dupAckCount = 0;
   connection.inFastRecovery = false;
 }
@@ -618,10 +619,15 @@ void TCPConnectionManager::onNewAck(TCPConnection &connection, std::uint32_t ack
   } else if (connection.inFastRecovery) {
     connection.cwnd = connection.ssthresh;
     connection.inFastRecovery = false;
+    connection.ackedThisRound = 0;
   } else if (connection.cwnd < connection.ssthresh) {
     connection.cwnd += mss;
   } else {
-    connection.cwnd += std::max<std::uint32_t>(1, mss * mss / connection.cwnd);
+    connection.ackedThisRound += bytesAcked;
+    if (connection.ackedThisRound >= connection.cwnd) {
+      connection.ackedThisRound -= connection.cwnd;
+      connection.cwnd += mss;
+    }
   }
 }
 
@@ -652,6 +658,7 @@ void TCPConnectionManager::onCongestionTimeout(TCPConnection &connection) {
     connection.ssthresh = std::max<std::uint32_t>(inFlight / 2, 2 * mss);
   }
   connection.cwnd = mss;
+  connection.ackedThisRound = 0;
   connection.dupAckCount = 0;
   connection.inFastRecovery = false;
 }
