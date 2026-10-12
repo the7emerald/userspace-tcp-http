@@ -3,6 +3,7 @@
 
 #include <string>
 #include <cstddef>
+#include "../tcp/tcp_connection_manager.h"
 
 struct RequestLine{
     std::string method;
@@ -26,7 +27,7 @@ private:
     std::string rootDir;
     std::string logFile;
 
-    int listenFd=-1;
+    TCPConnectionManager tcp;
     int clientFd=-1;
 
     std::string reqHeader;

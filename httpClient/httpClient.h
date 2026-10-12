@@ -3,6 +3,8 @@
 
 #include <string>
 #include <fstream>
+#include <memory>
+#include "../tcp/tcp_connection_manager.h"
 
 struct ResHeader{
     std::string statusLine;
@@ -46,7 +48,8 @@ private:
     ResHeader resHeader;
     ResBody resBody;
 
-    int socketFd;
+    std::unique_ptr<TCPConnectionManager> tcp;
+    int connection=-1;
 
     int parseUrl();
     int resolveDNS();

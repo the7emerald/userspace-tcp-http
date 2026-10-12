@@ -1,5 +1,4 @@
 #include "httpServer.h"
-#include "lowLayer.h"
 
 #include <chrono>
 #include <algorithm>
@@ -91,8 +90,7 @@ HttpServer::HttpServer(int p, std::string r, std::string l){
 
 HttpServer::~HttpServer(){
     closeClient();
-    LOWcloseServer(listenFd);
-    listenFd=-1;
+    tcp.unlisten(port);
 }
 
 int HttpServer::run(){
@@ -105,17 +103,16 @@ int HttpServer::closeClient(){
     resHeader=ResponseHeader{};
 
     if(clientFd<0) return 0;
-    int rc=LOWcloseClient(clientFd);
+    tcp.close(clientFd);
     clientFd=-1;
-    return rc;
+    return 0;
 }
 
 int HttpServer::listenForClient(){
-    listenFd=LOWstartServerFd(port);
-    if(listenFd<0) return 1;
+    tcp.listen(port);
 
     while(true){
-        clientFd=LOWacceptClient(listenFd);
+        clientFd=tcp.accept(port);
         if(clientFd<0) continue;
 
         handleClient();
@@ -146,7 +143,6 @@ int HttpServer::getRequestHeader(){
     const auto deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(HEADER_TIMEOUT_MS);
     reqHeader.clear();
 
-    char buffer[4096];
     do{
         auto remaining=std::chrono::duration_cast<std::chrono::milliseconds>(deadline-std::chrono::steady_clock::now()).count();
         if(remaining<=0){
@@ -154,15 +150,12 @@ int HttpServer::getRequestHeader(){
             return 1;
         }
 
-        int p=LOWpollClient(clientFd, static_cast<int>(remaining));
-        if(p<=0){
-            std::cerr<<"Request head timed out"<<std::endl;
+        auto bytes=tcp.recv(clientFd, static_cast<int>(remaining));
+        if(bytes.empty()){
+            std::cerr<<(tcp.isEndOfStream(clientFd) || tcp.isClosed(clientFd) ? "Client closed connection" : "Request head timed out")<<std::endl;
             return 1;
         }
-
-        int rcvedBytes=LOWrecvClient(clientFd, buffer, sizeof(buffer));
-        if(rcvedBytes<=0) return 1;
-        reqHeader.append(buffer, rcvedBytes);
+        reqHeader.append(reinterpret_cast<const char*>(bytes.data()), bytes.size());
     }
     while(reqHeader.find("\r\n\r\n")==std::string::npos);
 
@@ -253,11 +246,12 @@ int HttpServer::parseRequestHeader(){
 }
 
 bool HttpServer::sendAll(const char* data, size_t len){
-    while(len>0){
-        int n=LOWsendClient(clientFd, data, len);
-        if(n<=0) return false;
-        data+=n;
-        len-=n;
+    size_t sent=0;
+    while(sent<len){
+        ssize_t count=tcp.send(clientFd,
+            reinterpret_cast<const std::uint8_t*>(data+sent), len-sent);
+        if(count<=0) return false;
+        sent+=static_cast<size_t>(count);
     }
     return true;
 }

@@ -8,13 +8,11 @@
 
 #include <netdb.h>
 #include <arpa/inet.h>
-#include <unistd.h>
 
 HttpClient::HttpClient(std::string url, std::string oFile, std::string lFile){
     port=80;
     path="/";
     this->url=url;
-    socketFd=-1;
     this->outputFile=oFile;
     this->logFile=lFile;
     if(!logFile.empty()){
@@ -23,7 +21,7 @@ HttpClient::HttpClient(std::string url, std::string oFile, std::string lFile){
     }
 }
 
-HttpClient::~HttpClient(){}
+HttpClient::~HttpClient(){ closeTcp(); }
 
 void HttpClient::logMsg(const std::string& msg){
     if(!logStream.is_open()) return;
@@ -107,7 +105,6 @@ int HttpClient::parseUrl(){
 int HttpClient::resolveDNS(){
     struct addrinfo config{};
     config.ai_family = AF_INET;
-    config.ai_socktype = SOCK_STREAM;
 
     struct addrinfo* result=nullptr;
     
@@ -124,21 +121,18 @@ int HttpClient::resolveDNS(){
 }
 
 int HttpClient::startTcp(){
-    socketFd = socket(AF_INET, SOCK_STREAM, 0);
-    if (socketFd < 0) {
-        logMsg("Error creating socket");
+    in_addr remote{};
+    if(inet_pton(AF_INET, ipAddrress.c_str(), &remote)!=1) return 2;
+    try{
+        tcp=std::make_unique<TCPConnectionManager>();
+        connection=tcp->connect(ntohl(remote.s_addr), static_cast<std::uint16_t>(port));
+    }
+    catch(const std::exception& error){
+        logMsg(std::string("TCP initialization failed: ")+error.what());
         return 2;
     }
-
-    struct sockaddr_in serverAddr{};
-    serverAddr.sin_family = AF_INET;
-    serverAddr.sin_port = htons(port);
-    inet_pton(AF_INET, ipAddrress.c_str(), &serverAddr.sin_addr);
-
-    if (connect(socketFd, (struct sockaddr*)&serverAddr, sizeof(serverAddr)) < 0) {
+    if(connection<0){
         logMsg("Error connecting to server");
-        close(socketFd);
-        socketFd = -1;
         return 2;
     }
     logMsg("Connected to "+hostname+", ipAddr: "+ipAddrress+" on port "+std::to_string(port));
@@ -147,36 +141,33 @@ int HttpClient::startTcp(){
 
 int HttpClient::sendReq(){
     std::string req = "GET " + path + " HTTP/1.1\r\nHost: " + hostnameAndPort + "\r\nConnection: close\r\n\r\n";
-    size_t sent = 0;
+    size_t sent=0;
     while(sent<req.size()){
-        ssize_t bytesSent = send(socketFd, req.c_str()+sent, req.size()-sent, 0);
-        if (bytesSent < 0) {
+        ssize_t count=tcp->send(connection,
+            reinterpret_cast<const std::uint8_t*>(req.data()+sent), req.size()-sent);
+        if(count<=0){
             logMsg("Error sending request");
             return 2;
         }
-        sent += bytesSent;
+        sent+=static_cast<size_t>(count);
     }
     logMsg("Request sent: "+std::to_string(sent)+" bytes");
     return 0;
 }
 
 int HttpClient::recvRes(){
-    char buffer[4096];
-
     bool headerFinished=false;
     std::string header;
     std::ostringstream bodySteam;
 
     ssize_t recvedBytes;
-
     do {
-        recvedBytes = recv(socketFd, buffer, sizeof(buffer), 0);
-        if(recvedBytes<0){
-            logMsg("Error reading response");
-            return 2;
-        }
+        auto bytes=tcp->recv(connection);
+        recvedBytes=bytes.size();
+        const char* buffer=reinterpret_cast<const char*>(bytes.data());
 
         if (!headerFinished) {
+            if(bytes.empty()) break;
             size_t searchFrom = header.size()>3 ? header.size()-3 : 0;
             header.append(buffer, recvedBytes);
             size_t headerEnd = header.find("\r\n\r\n", searchFrom);
@@ -198,15 +189,18 @@ int HttpClient::recvRes(){
             }
         }
         else{
-            bodySteam.write(buffer, recvedBytes);
+            if(!bytes.empty()) bodySteam.write(buffer, recvedBytes);
             parseResBody(&bodySteam, recvedBytes);
-            if(resBody.complete || resBody.invalid) break;
         }
     }
-    while (recvedBytes > 0 && !resBody.complete && !resBody.invalid);
+    while(recvedBytes>0 && !resBody.complete && !resBody.invalid);
 
     if(resBody.invalid){
         logMsg("Invalid response body received");
+        return 2;
+    }
+    if(!headerFinished || !resBody.complete){
+        logMsg("Response ended before it was complete");
         return 2;
     }
     
@@ -371,10 +365,10 @@ void HttpClient::parseStatusLine(){
 }
 
 int HttpClient::closeTcp(){
-    if (socketFd >= 0) {
-        close(socketFd);
-        socketFd = -1;
-        logMsg("Socket closed");
+    if (connection >= 0) {
+        tcp->close(connection);
+        connection = -1;
+        logMsg("TCP connection closed");
     }
     return 0;
 }

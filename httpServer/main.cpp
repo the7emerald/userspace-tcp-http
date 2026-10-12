@@ -38,6 +38,11 @@ int main(int argc, char* argv[]){
         }
     }
 
-    HttpServer server(port, rootDir, logFile);
-    return server.run();
+    try{
+        HttpServer server(port, rootDir, logFile);
+        return server.run();
+    }catch(const std::exception& error){
+        std::cerr<<error.what()<<std::endl;
+        return 1;
+    }
 }

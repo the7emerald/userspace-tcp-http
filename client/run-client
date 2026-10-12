@@ -2,5 +2,6 @@
 # Usage: sudo ./client/run-client URL [-o OUTFILE] [--log LOGFILE]
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/../httpClient" && pwd)"
 # compile directly; build output goes to stderr so stdout carries only the body
-g++ -std=c++17 -O2 -Wall -o "$SRC/cli" "$SRC/cli.cpp" "$SRC/httpClient.cpp" 1>&2 || exit 2
+ROOT="$(dirname "$SRC")"
+g++ -std=c++17 -O2 -Wall -o "$SRC/cli" "$SRC/cli.cpp" "$SRC/httpClient.cpp" "$ROOT"/tcp/*.cpp "$ROOT"/ipv4/*.cpp 1>&2 || exit 2
 exec "$SRC/cli" "$@"
