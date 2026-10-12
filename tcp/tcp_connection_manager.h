@@ -24,7 +24,7 @@ public:
   void unlisten(std::uint16_t localPort);
   int accept(std::uint16_t localPort, int timeoutMs = -1);
   std::vector<std::uint8_t> recv(int fd, int timeoutMs = -1);
-  bool send(int fd, const std::uint8_t *data, std::size_t length);
+  ssize_t send(int fd, const std::uint8_t *data, std::size_t length);
   bool isEndOfStream(int fd);
   void close(int fd);
   bool openLog(const std::string &path);

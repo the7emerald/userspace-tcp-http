@@ -517,6 +517,11 @@ void TCPConnectionManager::close(int fd) {
   TCPConnection *connection = getConnectionForFd(fd);
   if (!connection) return;
 
+  while ((connection->state == State::ESTABLISHED || connection->state == State::CLOSE_WAIT) &&
+         (connection->sendBuffer.hasUnsent() || connection->sendBuffer.bytesOnRoute() > 0)) {
+    step(std::nullopt);
+  }
+
   if (connection->state == State::ESTABLISHED || connection->state == State::CLOSE_WAIT) {
     sendFlags(*connection, FIN | ACK, false);
     connection->sendBuffer.markFinSent();
@@ -569,25 +574,21 @@ void TCPConnectionManager::sendData(TCPConnection &connection) {
   }
 }
 
-bool TCPConnectionManager::send(int fd, const std::uint8_t *data, std::size_t length) {
+ssize_t TCPConnectionManager::send(int fd, const std::uint8_t *data, std::size_t length) {
   TCPConnection *connection = getConnectionForFd(fd);
-  if (!connection) return false;
-  if (connection->state != State::ESTABLISHED && connection->state != State::CLOSE_WAIT) return false;
-  if (length == 0) return true;
+  if (!connection) return -1;
+  if (connection->state != State::ESTABLISHED && connection->state != State::CLOSE_WAIT) return -1;
+  if (length == 0) return 0;
 
-  connection->giveUpAt = Clock::now() + SEND_TIMEOUT;
+  if (!connection->giveUpAt) connection->giveUpAt = Clock::now() + SEND_TIMEOUT;
 
   std::size_t offset = 0;
   while (true) {
     offset += connection->sendBuffer.append(data + offset, length - offset);
     sendData(*connection);
 
-    if (offset == length && !connection->sendBuffer.hasUnsent() && connection->sendBuffer.bytesOnRoute() == 0) {
-      connection->retransmitAt.reset();
-      connection->giveUpAt.reset();
-      return true;
-    }
-    if (connection->state == State::CLOSED) return false;
+    if (offset == length) return static_cast<ssize_t>(length);
+    if (connection->state == State::CLOSED) return -1;
 
     step(std::nullopt);
   }
