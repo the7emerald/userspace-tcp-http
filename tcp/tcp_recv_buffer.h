@@ -22,7 +22,8 @@ public:
   bool isFinished() const { return finReached() && !hasData(); }
 
 private:
-  static constexpr std::size_t MAX_WINDOW_SIZE = 128 * 1024;
+  static constexpr std::uint32_t ADVERTISED_WINDOW = 65535;
+  static constexpr std::uint32_t MAX_BUFFER_SIZE = 1024 * 1024;
 
   std::uint32_t dataNext = 0;
   std::uint32_t windowStart = 0;

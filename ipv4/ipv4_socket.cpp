@@ -46,8 +46,10 @@ std::uint16_t IPv4::send(const IPv4SendParams &packet) {
   destination.sin_family = AF_INET;
   destination.sin_addr.s_addr = htonl(header.getDestinationAddress());
 
-  sendto(fd, buffer, packet.dataLength + IPv4Header::TOTAL_BYTES, 0, 
-    reinterpret_cast<sockaddr*>(&destination), sizeof(destination));
+  if (sendto(fd, buffer, packet.dataLength + IPv4Header::TOTAL_BYTES, 0,
+             reinterpret_cast<sockaddr*>(&destination), sizeof(destination)) < 0) {
+    std::cerr << "sendto: " << std::strerror(errno) << std::endl;
+  }
 
   return header.getId();
 }

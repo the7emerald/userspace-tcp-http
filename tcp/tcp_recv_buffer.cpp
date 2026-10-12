@@ -1,3 +1,5 @@
+#include <algorithm>
+
 #include "tcp_recv_buffer.h"
 
 void RecvBuffer::start(std::uint32_t firstSeqNum) {
@@ -9,10 +11,11 @@ void RecvBuffer::start(std::uint32_t firstSeqNum) {
 }
 
 void RecvBuffer::append(std::uint32_t seqNum, const std::vector<std::uint8_t>& data) {
+  std::uint32_t limit = std::min(dataNext - windowStart + ADVERTISED_WINDOW, MAX_BUFFER_SIZE);
 
   for (std::size_t byte = 0; byte < data.size(); ++byte) {
     std::uint32_t offset = seqNum + byte - windowStart;
-    if (offset >= MAX_WINDOW_SIZE) continue;
+    if (offset >= limit) continue;
     if (offset >= window.size()) {
       window.resize(offset + 1);
       present.resize(offset + 1, false);

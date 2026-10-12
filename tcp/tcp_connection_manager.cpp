@@ -106,7 +106,7 @@ std::optional<std::uint32_t> TCPConnectionManager::localAddressFor(std::uint32_t
 int TCPConnectionManager::msUntilTimeout(Clock::time_point deadline) {
   auto now = Clock::now();
   if (deadline <= now) return 0;
-  auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now);
+  auto duration = std::chrono::ceil<std::chrono::milliseconds>(deadline - now);
   return static_cast<int>(duration.count());
 } 
 
@@ -152,6 +152,7 @@ void TCPConnectionManager::handleSegment(TCPConnection &connection, const TCPPac
     return;
   }
 
+  connection.previousPeerWindow = connection.peerWindow;
   connection.peerWindow = header.getWindowSize();
 
   switch (connection.state) {
@@ -229,9 +230,7 @@ void TCPConnectionManager::updateRtt(TCPConnection &connection, std::uint32_t ac
       connection.devRtt = (3 * connection.devRtt + std::chrono::abs(sample - *connection.estimatedRtt)) / 4;
       connection.estimatedRtt = (7 * *connection.estimatedRtt + sample) / 8;
     }
-  }
 
-  if (connection.estimatedRtt) {
     connection.timeoutInterval = std::clamp<Clock::duration>(*connection.estimatedRtt + 4 * connection.devRtt,
                                                              MIN_DATA_TIMEOUT, RETRANSMIT_TIMEOUT);
   }
@@ -362,7 +361,7 @@ void TCPConnectionManager::handleSynRecv(TCPConnection &connection, const TCPPac
     connection.retransmitAt.reset();
     connection.giveUpAt.reset();
 
-    if (!packet.getData().empty()) handleConnected(connection, packet);
+    if (!packet.getData().empty() || header.hasFlag(FIN)) handleConnected(connection, packet);
   }
 }
 
@@ -398,7 +397,7 @@ int TCPConnectionManager::accept(std::uint16_t localPort, int timeoutMs) {
 
     for (auto &[fd, connection] : fdToConnection) {
       if (!connection.accepted &&
-          connection.state == State::ESTABLISHED &&
+          (connection.state == State::ESTABLISHED || connection.state == State::CLOSE_WAIT) &&
           connection.tuple.getLocalPort() == localPort) {
         connection.accepted = true;
         return fd;
@@ -425,7 +424,8 @@ void TCPConnectionManager::handleConnected(TCPConnection &connection, const TCPP
 
     bool duplicate = !progressed && sending && packet.getData().empty() && !header.hasFlag(FIN) &&
                      header.getAckNumber() == connection.sendBuffer.getSentUnAcked() &&
-                     connection.sendBuffer.bytesOnRoute() > 0 && !connection.sendBuffer.isResending();
+                     connection.sendBuffer.bytesOnRoute() > 0 && !connection.sendBuffer.isResending() &&
+                     header.getWindowSize() == connection.previousPeerWindow;
 
     if (duplicate) onDuplicateAck(connection);
 
@@ -509,8 +509,13 @@ std::vector<std::uint8_t> TCPConnectionManager::recv(int fd, int timeoutMs) {
 
 bool TCPConnectionManager::isEndOfStream(int fd) {
   TCPConnection *connection = getConnectionForFd(fd);
-  if (!connection) return false; 
+  if (!connection) return false;
   return connection->recvBuffer.isFinished();
+}
+
+bool TCPConnectionManager::isClosed(int fd) {
+  TCPConnection *connection = getConnectionForFd(fd);
+  return !connection || connection->state == State::CLOSED;
 }
 
 void TCPConnectionManager::close(int fd) {
@@ -643,7 +648,9 @@ void TCPConnectionManager::onDuplicateAck(TCPConnection &connection) {
 void TCPConnectionManager::onCongestionTimeout(TCPConnection &connection) {
   std::uint32_t mss = connection.peerMSS;
   std::uint32_t inFlight = static_cast<std::uint32_t>(connection.sendBuffer.bytesOnRoute());
-  connection.ssthresh = std::max<std::uint32_t>(inFlight / 2, 2 * mss);
+  if (!connection.sendBuffer.isResending()) {
+    connection.ssthresh = std::max<std::uint32_t>(inFlight / 2, 2 * mss);
+  }
   connection.cwnd = mss;
   connection.dupAckCount = 0;
   connection.inFastRecovery = false;

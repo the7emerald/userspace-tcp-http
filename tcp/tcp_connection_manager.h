@@ -26,6 +26,7 @@ public:
   std::vector<std::uint8_t> recv(int fd, int timeoutMs = -1);
   ssize_t send(int fd, const std::uint8_t *data, std::size_t length);
   bool isEndOfStream(int fd);
+  bool isClosed(int fd);
   void close(int fd);
   bool openLog(const std::string &path);
 
