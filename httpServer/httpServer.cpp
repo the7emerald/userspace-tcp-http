@@ -94,6 +94,10 @@ HttpServer::~HttpServer(){
 }
 
 int HttpServer::run(){
+    if(!logFile.empty() && !tcp.openLog(logFile)){
+        std::cerr<<"Cannot write to log file: "<<logFile<<std::endl;
+        return 1;
+    }
     return listenForClient();
 }
 
@@ -117,8 +121,10 @@ int HttpServer::listenForClient(){
 
         handleClient();
         closeClient();
+        if(tcp.hasLogError()) break;
     }
-    return 0;
+    std::cerr<<"Cannot write to log file: "<<logFile<<std::endl;
+    return 1;
 }
 
 void HttpServer::handleClient(){

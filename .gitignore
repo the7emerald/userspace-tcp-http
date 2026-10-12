@@ -4,3 +4,5 @@ httpClient/cli
 httpServer/server
 testenv/
 tests/
+build/
+httpClient/testclient

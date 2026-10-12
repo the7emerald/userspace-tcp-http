@@ -29,6 +29,7 @@ public:
   bool isClosed(int fd);
   void close(int fd);
   bool openLog(const std::string &path);
+  bool hasLogError() const;
 
 private:
   static constexpr std::uint16_t CLIENT_PORT_MIN = 61000;
@@ -57,6 +58,7 @@ private:
   std::unordered_map<int, TCPConnection> fdToConnection;
 
   std::ofstream logFile;
+  bool logError = false;
 
   int addConnection(ConnectionTuple tuple, State state);
   bool removeConnection(ConnectionTuple tuple);

@@ -57,7 +57,12 @@ std::uint16_t TCPConnectionManager::sendPacket(TCPConnection &connection, TCPPac
 
 bool TCPConnectionManager::openLog(const std::string &path) {
   logFile.open(path, std::ios::out | std::ios::trunc);
-  return logFile.is_open();
+  logError = !logFile.is_open();
+  return !logError;
+}
+
+bool TCPConnectionManager::hasLogError() const {
+  return logError;
 }
 
 void TCPConnectionManager::logSegment(const char *direction, std::uint32_t source, std::uint32_t destination,
@@ -74,6 +79,7 @@ void TCPConnectionManager::logSegment(const char *direction, std::uint32_t sourc
           << " flags=0x" << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(header.getFlags())
           << std::dec << " win=" << header.getWindowSize() << " len=" << packet.getData().size()
           << " mss=" << (mss ? std::to_string(*mss) : "-") << std::endl;
+  if (!logFile) logError = true;
 }
 
 std::string TCPConnectionManager::addressToString(std::uint32_t address) {

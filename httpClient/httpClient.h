@@ -37,8 +37,6 @@ struct ResBody{
 class HttpClient{
 private:
     std::string outputFile,logFile;
-    std::ofstream logStream;
-    bool logFailed=false;
     int port;
     std::string hostname;
     std::string path;
@@ -57,8 +55,7 @@ private:
     int sendReq();
     int recvRes();
     int closeTcp();
-    void logMsg(const std::string& msg);
-    int accountLogErrors(int code);   
+    int accountLogErrors(int code);
     void parseResHeaders(std::string headers);
     void parseResBody(std::ostringstream* bodyStream, ssize_t recvedBytes);
     void parseChunkedBody(std::ostringstream* bodyStream, ssize_t recvedBytes);
