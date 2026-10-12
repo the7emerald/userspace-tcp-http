@@ -1,8 +1,23 @@
 # COL334 A3
 
+## Team Members
+
+- Ishir Gupta, 2024CS10452
+- Harit Mangal, 2024CS50497
+
+## Language and Compiler
+
+The project is written in C++17 and compiled with `g++`. It requires GNU Make and a `g++` version with C++17 support.
+
 ## Build
 
-On Linux, run `make` from the submission directory. The launchers also build their respective programs automatically. The code requires `g++`, `make`, and C++17 support. Build products are placed in `build/`.
+On Linux, run the following command from the submission directory:
+
+```sh
+make
+```
+
+This builds both the client and server. Build products are placed in `build/`. The launch scripts also build their respective programs automatically when needed.
 
 ## Run
 
