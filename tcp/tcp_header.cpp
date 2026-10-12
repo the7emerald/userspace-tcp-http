@@ -29,7 +29,6 @@ void TCPHeader::toBuffer(std::uint8_t *buffer) const {
   putToBuffer(buffer, currentByte, checksum);
   putToBuffer(buffer, currentByte, urgentPointer);
   
-  // Only write MSS if the data offset leaves room for it, so we never write past getDataOffset() * 4
   if (mss.has_value() && getDataOffset() * 4 >= MIN_HEADER_SIZE + MSS_OPTION_LENGTH) {
     putToBuffer(buffer, currentByte, OPTION_MSS);
     putToBuffer(buffer, currentByte, MSS_OPTION_LENGTH);

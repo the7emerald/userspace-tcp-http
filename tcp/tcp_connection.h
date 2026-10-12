@@ -21,6 +21,7 @@ enum class State {
 
 struct TCPConnection {
   using TimePoint = std::chrono::steady_clock::time_point;
+  using Duration = std::chrono::steady_clock::duration;
 
   ConnectionTuple tuple {};
   State state {State::CLOSED};
@@ -34,6 +35,12 @@ struct TCPConnection {
   std::uint32_t dupAckCount = 0;
   bool inFastRecovery = false;
   std::uint32_t recoverySeq = 0;
+
+  std::optional<Duration> estimatedRtt;
+  Duration devRtt {};
+  Duration timeoutInterval = std::chrono::seconds(1);
+  std::optional<std::uint32_t> timedAck;
+  TimePoint timedSentAt {};
 
   RecvBuffer recvBuffer;
   SendBuffer sendBuffer;

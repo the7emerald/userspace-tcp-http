@@ -64,7 +64,7 @@ private:
   std::uint16_t destinationPort = 0;
   std::uint32_t seqNumber = 0;
   std::uint32_t ackNumber = 0;
-  std::uint16_t dataOffsetReservedFlags = (MIN_HEADER_SIZE / 4) << 12; // Data offset in 4-byte words, reserved bits, and flags
+  std::uint16_t dataOffsetReservedFlags = (MIN_HEADER_SIZE / 4) << 12;
   std::uint16_t windowSize = 0;
   std::uint16_t checksum = 0;
   std::uint16_t urgentPointer = 0;

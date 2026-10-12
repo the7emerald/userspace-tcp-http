@@ -84,6 +84,25 @@ std::string TCPConnectionManager::addressToString(std::uint32_t address) {
   return text;
 }
 
+std::optional<std::uint32_t> TCPConnectionManager::localAddressFor(std::uint32_t remoteAddress) {
+  int fd = socket(AF_INET, SOCK_DGRAM, 0);
+  if (fd < 0) return std::nullopt;
+
+  sockaddr_in remote {};
+  remote.sin_family = AF_INET;
+  remote.sin_port = htons(9);
+  remote.sin_addr.s_addr = htonl(remoteAddress);
+
+  sockaddr_in local {};
+  socklen_t length = sizeof(local);
+  bool ok = ::connect(fd, reinterpret_cast<sockaddr *>(&remote), sizeof(remote)) == 0 &&
+            getsockname(fd, reinterpret_cast<sockaddr *>(&local), &length) == 0;
+  ::close(fd);
+
+  if (!ok) return std::nullopt;
+  return ntohl(local.sin_addr.s_addr);
+}
+
 int TCPConnectionManager::msUntilTimeout(Clock::time_point deadline) {
   auto now = Clock::now();
   if (deadline <= now) return 0;
@@ -186,8 +205,35 @@ void TCPConnectionManager::checkTimers() {
 
     if (connection.retransmitAt && now >= *connection.retransmitAt) {
       onRetransmitTimeout(connection);
-      connection.retransmitAt = now + RETRANSMIT_TIMEOUT;
+      connection.retransmitAt = now + retransmitTimeout(connection);
     }
+  }
+}
+
+TCPConnectionManager::Clock::duration TCPConnectionManager::retransmitTimeout(const TCPConnection &connection) {
+  if (connection.state == State::ESTABLISHED || connection.state == State::CLOSE_WAIT) {
+    return connection.timeoutInterval;
+  }
+  return RETRANSMIT_TIMEOUT;
+}
+
+void TCPConnectionManager::updateRtt(TCPConnection &connection, std::uint32_t ackNumber) {
+  if (connection.timedAck && static_cast<std::int32_t>(ackNumber - *connection.timedAck) >= 0) {
+    Clock::duration sample = Clock::now() - connection.timedSentAt;
+    connection.timedAck.reset();
+
+    if (!connection.estimatedRtt) {
+      connection.estimatedRtt = sample;
+      connection.devRtt = sample / 2;
+    } else {
+      connection.devRtt = (3 * connection.devRtt + std::chrono::abs(sample - *connection.estimatedRtt)) / 4;
+      connection.estimatedRtt = (7 * *connection.estimatedRtt + sample) / 8;
+    }
+  }
+
+  if (connection.estimatedRtt) {
+    connection.timeoutInterval = std::clamp<Clock::duration>(*connection.estimatedRtt + 4 * connection.devRtt,
+                                                             MIN_DATA_TIMEOUT, RETRANSMIT_TIMEOUT);
   }
 }
 
@@ -207,6 +253,8 @@ void TCPConnectionManager::onRetransmitTimeout(TCPConnection &connection) {
     case State::CLOSE_WAIT:
       if (connection.sendBuffer.bytesOnRoute() > 0) {
         onCongestionTimeout(connection);
+        connection.timeoutInterval = std::min<Clock::duration>(2 * connection.timeoutInterval, RETRANSMIT_TIMEOUT);
+        connection.timedAck.reset();
         connection.sendBuffer.rewind();
         sendData(connection);
       }
@@ -257,13 +305,16 @@ void TCPConnectionManager::handleSynSent(TCPConnection &connection, const TCPPac
   connection.giveUpAt.reset();
 }
 
-int TCPConnectionManager::connect(std::uint32_t localAddress, std::uint32_t remoteAddress, std::uint16_t remotePort) {
+int TCPConnectionManager::connect(std::uint32_t remoteAddress, std::uint16_t remotePort) {
+  std::optional<std::uint32_t> localAddress = localAddressFor(remoteAddress);
+  if (!localAddress) return -1;
+
   std::uniform_int_distribution<std::uint16_t> portRange(CLIENT_PORT_MIN, CLIENT_PORT_MAX);
- 
-  ConnectionTuple tuple = ConnectionTuple(localAddress, portRange(randomiser), remoteAddress, remotePort);
+
+  ConnectionTuple tuple = ConnectionTuple(*localAddress, portRange(randomiser), remoteAddress, remotePort);
 
   while (connectionToFd.find(tuple) != connectionToFd.end()) {
-    tuple = ConnectionTuple(localAddress, portRange(randomiser), remoteAddress, remotePort);
+    tuple = ConnectionTuple(*localAddress, portRange(randomiser), remoteAddress, remotePort);
   }
 
   int fd = addConnection(tuple, State::SYN_SENT);
@@ -379,13 +430,14 @@ void TCPConnectionManager::handleConnected(TCPConnection &connection, const TCPP
     if (duplicate) onDuplicateAck(connection);
 
     if (progressed && sending) {
+      updateRtt(connection, header.getAckNumber());
       onNewAck(connection, header.getAckNumber(), header.getAckNumber() - unAckedBefore);
       connection.retransmitAt.reset();
       connection.giveUpAt = Clock::now() + SEND_TIMEOUT;
       sendData(connection);
 
       if (connection.sendBuffer.bytesOnRoute() > 0) {
-        connection.retransmitAt = Clock::now() + RETRANSMIT_TIMEOUT;
+        connection.retransmitAt = Clock::now() + connection.timeoutInterval;
       } else if (!connection.sendBuffer.hasUnsent()) {
         connection.giveUpAt.reset();
       }
@@ -504,10 +556,16 @@ void TCPConnectionManager::sendData(TCPConnection &connection) {
     if (room < segment && inFlight > 0) break;
 
     std::uint32_t seq = connection.sendBuffer.getSendNext();
+    bool newData = !connection.sendBuffer.isResending();
     std::vector<std::uint8_t> payload = connection.sendBuffer.nextSegment(std::min(segment, room));
 
+    if (newData && !connection.timedAck) {
+      connection.timedAck = seq + static_cast<std::uint32_t>(payload.size());
+      connection.timedSentAt = Clock::now();
+    }
+
     sendDataSegment(connection, seq, std::move(payload));
-    if (!connection.retransmitAt) connection.retransmitAt = Clock::now() + RETRANSMIT_TIMEOUT;
+    if (!connection.retransmitAt) connection.retransmitAt = Clock::now() + connection.timeoutInterval;
   }
 }
 
@@ -548,6 +606,7 @@ void TCPConnectionManager::onNewAck(TCPConnection &connection, std::uint32_t ack
 
   if (connection.inFastRecovery && static_cast<std::int32_t>(ackNumber - connection.recoverySeq) < 0) {
     sendDataSegment(connection, connection.sendBuffer.getSentUnAcked(), connection.sendBuffer.resendSegment(mss));
+    connection.timedAck.reset();
     connection.cwnd -= std::min(connection.cwnd, bytesAcked);
     connection.cwnd += mss;
   } else if (connection.inFastRecovery) {
@@ -575,7 +634,8 @@ void TCPConnectionManager::onDuplicateAck(TCPConnection &connection) {
     connection.cwnd = connection.ssthresh + DUP_ACK_THRESHOLD * mss;
     connection.inFastRecovery = true;
     connection.recoverySeq = connection.sendBuffer.getSendMax();
-    connection.retransmitAt = Clock::now() + RETRANSMIT_TIMEOUT;
+    connection.timedAck.reset();
+    connection.retransmitAt = Clock::now() + connection.timeoutInterval;
   }
 }
 

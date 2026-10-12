@@ -19,7 +19,7 @@ class TCPConnectionManager {
 public:
   TCPConnectionManager();
 
-  int connect(std::uint32_t localAddress, std::uint32_t remoteAddress, std::uint16_t remotePort);
+  int connect(std::uint32_t remoteAddress, std::uint16_t remotePort);
   void listen(std::uint16_t localPort);
   void unlisten(std::uint16_t localPort);
   int accept(std::uint16_t localPort, int timeoutMs = -1);
@@ -39,6 +39,7 @@ private:
   static constexpr std::uint32_t DUP_ACK_THRESHOLD = 3;
 
   static constexpr std::chrono::seconds RETRANSMIT_TIMEOUT {1};
+  static constexpr std::chrono::milliseconds MIN_DATA_TIMEOUT {200};
   static constexpr std::chrono::seconds HANDSHAKE_TIMEOUT {6};
   static constexpr std::chrono::seconds SEND_TIMEOUT {10};
 
@@ -65,6 +66,7 @@ private:
                   std::uint8_t ttl, std::uint16_t id, const TCPPacket &packet);
 
   static std::string addressToString(std::uint32_t address);
+  static std::optional<std::uint32_t> localAddressFor(std::uint32_t remoteAddress);
   static int msUntilTimeout(Clock::time_point deadline);
   static std::optional<TCPPacket> IPToTCPPacket(const IPv4Packet &packet);
 
@@ -75,6 +77,8 @@ private:
   std::optional<Clock::time_point> nextTimer() const;
   void checkTimers();
   void onRetransmitTimeout(TCPConnection &connection);
+  void updateRtt(TCPConnection &connection, std::uint32_t ackNumber);
+  static Clock::duration retransmitTimeout(const TCPConnection &connection);
 
   void sendFlags(TCPConnection &connection, std::uint8_t flags, bool mss);
   void handleSynSent(TCPConnection &connection, const TCPPacket &packet);

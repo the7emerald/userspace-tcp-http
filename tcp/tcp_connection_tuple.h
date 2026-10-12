@@ -3,7 +3,6 @@
 
 #include <cstdint>
 
-// Immutable: it is used as a map key, so it has no setters
 class ConnectionTuple {
 public:
   ConnectionTuple() = default;
