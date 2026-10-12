@@ -27,7 +27,6 @@ public:
 
 private:
   static constexpr int enable = 1;
-  static constexpr int disable = 0;
   
   static inline std::uint16_t nextId = 1;
 

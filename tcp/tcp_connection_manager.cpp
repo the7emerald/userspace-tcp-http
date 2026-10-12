@@ -3,8 +3,6 @@
 
 #include "tcp_connection_manager.h"
 
-TCPConnectionManager::TCPConnectionManager() {}
-
 int TCPConnectionManager::addConnection(ConnectionTuple tuple, State state) {
   if (connectionToFd.find(tuple) != connectionToFd.end()) return -1;
 
@@ -14,14 +12,13 @@ int TCPConnectionManager::addConnection(ConnectionTuple tuple, State state) {
   return fd;
 }
 
-bool TCPConnectionManager::removeConnection(ConnectionTuple tuple) {
+void TCPConnectionManager::removeConnection(ConnectionTuple tuple) {
   auto it = connectionToFd.find(tuple);
-  if (it == connectionToFd.end()) return false;
+  if (it == connectionToFd.end()) return;
 
   int fd = it->second;
   connectionToFd.erase(it);
   fdToConnection.erase(fd);
-  return true;
 }
 
 int TCPConnectionManager::getFdForConnection(ConnectionTuple tuple) {
@@ -36,7 +33,7 @@ TCPConnection* TCPConnectionManager::getConnectionForFd(int fd) {
   return &(it->second);
 }
 
-std::uint16_t TCPConnectionManager::sendPacket(TCPConnection &connection, TCPPacket &packet) {
+void TCPConnectionManager::sendPacket(TCPConnection &connection, TCPPacket &packet) {
   const ConnectionTuple &tuple = connection.tuple;
   packet.getHeader().setSourcePort(tuple.getLocalPort());
   packet.getHeader().setDestinationPort(tuple.getRemotePort());
@@ -52,7 +49,6 @@ std::uint16_t TCPConnectionManager::sendPacket(TCPConnection &connection, TCPPac
 
   std::uint16_t id = ipv4.send(sendParams);
   logSegment("SEND", tuple.getLocalAddress(), tuple.getRemoteAddress(), sendParams.ttl, id, packet);
-  return id;
 }
 
 bool TCPConnectionManager::openLog(const std::string &path) {
@@ -204,7 +200,6 @@ void TCPConnectionManager::checkTimers() {
 
     if (connection.giveUpAt && now >= *connection.giveUpAt) {
       connection.state = State::CLOSED;
-      connection.timedOut = true;
       connection.retransmitAt.reset();
       connection.giveUpAt.reset();
       continue;
@@ -245,14 +240,14 @@ void TCPConnectionManager::updateRtt(TCPConnection &connection, std::uint32_t ac
 void TCPConnectionManager::onRetransmitTimeout(TCPConnection &connection) {
   switch (connection.state) {
     case State::SYN_SENT:
-      sendFlags(connection, SYN, true);
+      sendFlags(connection, SYN);
       break;
     case State::SYN_RCVD:
-      sendFlags(connection, SYN | ACK, true);
+      sendFlags(connection, SYN | ACK);
       break;
     case State::FIN_WAIT_1:
     case State::LAST_ACK:
-      sendFlags(connection, FIN | ACK, false);
+      sendFlags(connection, FIN | ACK);
       break;
     case State::ESTABLISHED:
     case State::CLOSE_WAIT:
@@ -278,16 +273,16 @@ std::optional<TCPPacket> TCPConnectionManager::IPToTCPPacket(const IPv4Packet &p
   return tcpPacket;
 }
 
-void TCPConnectionManager::sendFlags(TCPConnection &connection, std::uint8_t flags, bool mss) {
+void TCPConnectionManager::sendFlags(TCPConnection &connection, std::uint8_t flags) {
   TCPPacket packet;
   TCPHeader &header = packet.getHeader();
 
   header.setSeqNumber((flags & SYN) ? connection.isn : connection.sendBuffer.getSeqNum(flags & FIN));
   header.setAckNumber((flags & ACK) ? connection.recvBuffer.getRecvNext() : 0);
   header.setFlags(flags);
-  header.setWindowSize(RECEIVE_WINDOW);
+  header.setWindowSize(RecvBuffer::ADVERTISED_WINDOW);
 
-  if (mss) {
+  if (flags & SYN) {
     header.setMss(OUR_MSS);
   }
   sendPacket(connection, packet);
@@ -304,7 +299,7 @@ void TCPConnectionManager::handleSynSent(TCPConnection &connection, const TCPPac
   connection.peerMSS = std::min<std::uint16_t>(OUR_MSS, header.getMss().value_or(DEFAULT_MSS));
   startCongestionControl(connection);
 
-  sendFlags(connection, ACK, false);
+  sendFlags(connection, ACK);
   connection.state = State::ESTABLISHED;
   connection.retransmitAt.reset();
   connection.giveUpAt.reset();
@@ -316,18 +311,17 @@ int TCPConnectionManager::connect(std::uint32_t remoteAddress, std::uint16_t rem
 
   std::uniform_int_distribution<std::uint16_t> portRange(CLIENT_PORT_MIN, CLIENT_PORT_MAX);
 
-  ConnectionTuple tuple = ConnectionTuple(*localAddress, portRange(randomiser), remoteAddress, remotePort);
-
-  while (connectionToFd.find(tuple) != connectionToFd.end()) {
+  ConnectionTuple tuple;
+  do {
     tuple = ConnectionTuple(*localAddress, portRange(randomiser), remoteAddress, remotePort);
-  }
+  } while (connectionToFd.find(tuple) != connectionToFd.end());
 
   int fd = addConnection(tuple, State::SYN_SENT);
   TCPConnection *connection = getConnectionForFd(fd);
 
   connection->isn = randomiser();
   connection->accepted = true;
-  sendFlags(*connection, SYN, true);
+  sendFlags(*connection, SYN);
 
   connection->retransmitAt = Clock::now() + RETRANSMIT_TIMEOUT;
   connection->giveUpAt = Clock::now() + HANDSHAKE_TIMEOUT;
@@ -355,7 +349,7 @@ void TCPConnectionManager::handleSynRecv(TCPConnection &connection, const TCPPac
       connection.synAckSent = true;
       connection.giveUpAt = Clock::now() + HANDSHAKE_TIMEOUT;
     }
-    sendFlags(connection, SYN | ACK, true);
+    sendFlags(connection, SYN | ACK);
     connection.retransmitAt = Clock::now() + RETRANSMIT_TIMEOUT;
     return;
   }
@@ -419,7 +413,7 @@ int TCPConnectionManager::accept(std::uint16_t localPort, int timeoutMs) {
 void TCPConnectionManager::handleConnected(TCPConnection &connection, const TCPPacket &packet) {
   const TCPHeader &header = packet.getHeader();
   if (header.hasFlag(SYN) && header.hasFlag(ACK) && header.getAckNumber() == connection.isn + 1) {
-    sendFlags(connection, ACK, false);
+    sendFlags(connection, ACK);
     return;
   }
 
@@ -462,7 +456,7 @@ void TCPConnectionManager::handleConnected(TCPConnection &connection, const TCPP
     needsAck = true;
   }
 
-  if (needsAck) sendFlags(connection, ACK, false);
+  if (needsAck) sendFlags(connection, ACK);
 
   bool sentFinAcked = connection.sendBuffer.getFinAcked();
   bool peerFinIn = connection.recvBuffer.finReached();
@@ -534,7 +528,7 @@ void TCPConnectionManager::close(int fd) {
   }
 
   if (connection->state == State::ESTABLISHED || connection->state == State::CLOSE_WAIT) {
-    sendFlags(*connection, FIN | ACK, false);
+    sendFlags(*connection, FIN | ACK);
     connection->sendBuffer.markFinSent();
     if (connection->state == State::ESTABLISHED) connection->state = State::FIN_WAIT_1;
     else connection->state = State::LAST_ACK;
@@ -554,7 +548,7 @@ void TCPConnectionManager::sendDataSegment(TCPConnection &connection, std::uint3
   header.setSeqNumber(seq);
   header.setAckNumber(connection.recvBuffer.getRecvNext());
   header.setFlags(ACK | PSH);
-  header.setWindowSize(RECEIVE_WINDOW);
+  header.setWindowSize(RecvBuffer::ADVERTISED_WINDOW);
   packet.setData(std::move(payload));
 
   sendPacket(connection, packet);
@@ -607,7 +601,7 @@ ssize_t TCPConnectionManager::send(int fd, const std::uint8_t *data, std::size_t
 
 void TCPConnectionManager::startCongestionControl(TCPConnection &connection) {
   connection.cwnd = INITIAL_CWND_SEGMENTS * connection.peerMSS;
-  connection.ssthresh = RECEIVE_WINDOW;
+  connection.ssthresh = RecvBuffer::ADVERTISED_WINDOW;
   connection.dupAckCount = 0;
   connection.inFastRecovery = false;
 }

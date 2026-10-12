@@ -1,22 +1,5 @@
 #include "tcp_header.h"
-
-template <typename T>
-void TCPHeader::putToBuffer(std::uint8_t *buffer, std::size_t &currentByte, T value) {
-  for (int byte = sizeof(T) - 1; byte >= 0; byte --) {
-    buffer[currentByte + byte] = static_cast<std::uint8_t>(value & 0xFF);
-    value >>= 8;
-  }
-  currentByte += sizeof(T);
-}
-
-template <typename T>
-void TCPHeader::getFromBuffer(const std::uint8_t *buffer, std::size_t &currentByte, T &value) {
-  value = 0;
-  for (std::size_t byte = 0; byte < sizeof(T); byte ++) {
-    value = static_cast<T>((value << 8) | buffer[currentByte + byte]);
-  }
-  currentByte += sizeof(T);
-}
+#include "../common/byte_utils.h"
 
 void TCPHeader::toBuffer(std::uint8_t *buffer) const {
   std::size_t currentByte = 0;
@@ -29,7 +12,7 @@ void TCPHeader::toBuffer(std::uint8_t *buffer) const {
   putToBuffer(buffer, currentByte, checksum);
   putToBuffer(buffer, currentByte, urgentPointer);
   
-  if (mss.has_value() && getDataOffset() * 4 >= MIN_HEADER_SIZE + MSS_OPTION_LENGTH) {
+  if (mss.has_value() && getHeaderBytes() >= MIN_HEADER_SIZE + MSS_OPTION_LENGTH) {
     putToBuffer(buffer, currentByte, OPTION_MSS);
     putToBuffer(buffer, currentByte, MSS_OPTION_LENGTH);
     putToBuffer(buffer, currentByte, mss.value());
@@ -49,7 +32,7 @@ bool TCPHeader::fromBuffer(const std::uint8_t *buffer, std::size_t bytesReceived
   getFromBuffer(buffer, currentByte, checksum);
   getFromBuffer(buffer, currentByte, urgentPointer);
 
-  std::size_t headerSize = getDataOffset() * 4;
+  std::size_t headerSize = getHeaderBytes();
   if (headerSize < MIN_HEADER_SIZE || headerSize > bytesReceived) return false;
 
   mss.reset();

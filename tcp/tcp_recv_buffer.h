@@ -9,6 +9,8 @@
 
 class RecvBuffer {
 public:
+  static constexpr std::uint16_t ADVERTISED_WINDOW = 65535;
+
   void start(std::uint32_t firstSeqNum);
   void append(std::uint32_t seqNum, const std::vector<std::uint8_t>& data);
   std::vector<std::uint8_t> read(std::size_t maxLength);
@@ -22,7 +24,6 @@ public:
   bool isFinished() const { return finReached() && !hasData(); }
 
 private:
-  static constexpr std::uint32_t ADVERTISED_WINDOW = 65535;
   static constexpr std::uint32_t MAX_BUFFER_SIZE = 1024 * 1024;
 
   std::uint32_t dataNext = 0;

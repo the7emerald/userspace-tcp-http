@@ -2,6 +2,7 @@
 #include <stdexcept>
 
 #include "tcp_packet.h"
+#include "../common/byte_utils.h"
 
 std::size_t TCPPacket::toBuffer(std::uint32_t sourceAddress, std::uint32_t destinationAddress,
                                 std::uint8_t *buffer) {
@@ -47,19 +48,4 @@ std::uint32_t TCPPacket::pseudoHeaderSum(std::uint32_t sourceAddress, std::uint3
   sum += PROTOCOL;
   sum += static_cast<std::uint16_t>(tcpLength);
   return sum;
-}
-
-std::uint32_t TCPPacket::addToSum(std::uint32_t sum, const std::uint8_t *buffer, std::size_t length) {
-  for (std::size_t i = 0; i < length; i += 2) {
-    std::uint16_t word = (buffer[i] << 8) + (i + 1 < length ? buffer[i + 1] : 0);
-    sum += word;
-  }
-  return sum;
-}
-
-std::uint16_t TCPPacket::foldSum(std::uint32_t sum) {
-  while (sum >> 16) {
-    sum = (sum & LOW_16_BITS) + (sum >> 16);
-  }
-  return static_cast<std::uint16_t>(sum);
 }

@@ -16,7 +16,6 @@ public:
   std::uint32_t getSeqNumber() const { return seqNumber; }
   std::uint32_t getAckNumber() const { return ackNumber; }
   std::uint16_t getWindowSize() const { return windowSize; }
-  std::uint16_t getChecksum() const { return checksum; }
   std::optional<std::uint16_t> getMss() const { return mss; }
 
   std::uint8_t getDataOffset() const {
@@ -69,12 +68,6 @@ private:
   std::uint16_t checksum = 0;
   std::uint16_t urgentPointer = 0;
   std::optional<std::uint16_t> mss = std::nullopt;
-
-  template <typename T>
-  static void putToBuffer(std::uint8_t *buffer, std::size_t &currentByte, T value);
-
-  template <typename T>
-  static void getFromBuffer(const std::uint8_t *buffer, std::size_t &currentByte, T &value);
 };
 
 enum TCPFlags {

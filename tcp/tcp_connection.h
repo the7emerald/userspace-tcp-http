@@ -28,11 +28,11 @@ struct TCPConnection {
 
   std::uint32_t isn = 0;
 
-  std::uint16_t peerMSS = 536;
+  std::uint16_t peerMSS = 0;
   std::uint16_t peerWindow = 0;
   std::uint16_t previousPeerWindow = 0;
-  std::uint32_t cwnd = 65535;
-  std::uint32_t ssthresh = 65535;
+  std::uint32_t cwnd = 0;
+  std::uint32_t ssthresh = 0;
   std::uint32_t dupAckCount = 0;
   bool inFastRecovery = false;
   std::uint32_t recoverySeq = 0;
@@ -52,7 +52,6 @@ struct TCPConnection {
 
   std::optional<TimePoint> retransmitAt;
   std::optional<TimePoint> giveUpAt;
-  bool timedOut = false;
 };
 
 #endif // TCP_CONNECTION_H

@@ -1,22 +1,5 @@
 #include "ipv4_header.h"
-
-template <typename T>
-void IPv4Header::putToBuffer(std::uint8_t *buffer, std::size_t &currentByte, T value) {
-  for (int byte = sizeof(T) - 1; byte >= 0; byte --) {
-    buffer[currentByte + byte] = static_cast<std::uint8_t>(value & 0xFF);
-    value >>= 8;
-  }
-  currentByte += sizeof(T);
-}
-
-template <typename T>
-void IPv4Header::getFromBuffer(const std::uint8_t *buffer, std::size_t &currentByte, T &value) {
-  value = 0;
-  for (std::size_t byte = 0; byte < sizeof(T); byte ++) {
-    value = static_cast<T>((value << 8) | buffer[currentByte + byte]);
-  }
-  currentByte += sizeof(T);
-}
+#include "../common/byte_utils.h"
 
 void IPv4Header::getBuffer(std::uint8_t *buffer) const {
   std::size_t currentByte = 0;
@@ -57,35 +40,12 @@ bool IPv4Header::fromBuffer(const std::uint8_t *buffer, std::size_t bytesReceive
 }
 
 void IPv4Header::setChecksum() {
-  checksum = computeCheckSum();
+  std::uint8_t buffer[TOTAL_BYTES];
+  checksum = 0;
+  getBuffer(buffer);
+  checksum = static_cast<std::uint16_t>(~foldSum(addToSum(0, buffer, TOTAL_BYTES)));
 }
 
 bool IPv4Header::isChecksumValid(const std::uint8_t *buffer, std::uint16_t headerSize) {
-  std::uint32_t sum = 0;
-  std::uint16_t currentByte = 0;
-  while (currentByte + 1 < headerSize) {
-    sum += (buffer[currentByte] << 8) | buffer[currentByte + 1];
-    currentByte += 2;
-  }
-
-  while (sum >> 16) {
-    sum = (sum & LOW_16_BITS) + (sum >> 16);
-  }
-  return (sum == LOW_16_BITS);
-}
-
-std::uint16_t IPv4Header::computeCheckSum() {
-  std::uint32_t sum = 0;
-  sum += (versionHeaderLength << 8) + typeOfService;
-  sum += length;
-  sum += id;
-  sum += flags;
-  sum += (ttl << 8) + upperLayerProtocol;
-  sum += (sourceAddress >> 16) + (sourceAddress & LOW_16_BITS);
-  sum += (destinationAddress >> 16) + (destinationAddress & LOW_16_BITS);
-
-  while (sum >> 16) {
-    sum = (sum & LOW_16_BITS) + (sum >> 16);
-  }
-  return static_cast<std::uint16_t>(~sum);
+  return foldSum(addToSum(0, buffer, headerSize)) == LOW_16_BITS;
 }

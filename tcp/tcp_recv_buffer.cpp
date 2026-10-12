@@ -33,7 +33,7 @@ std::vector<std::uint8_t> RecvBuffer::read(std::size_t maxLength) {
   std::vector<std::uint8_t> result;
   std::size_t bytesRead = 0;
 
-  while (bytesRead < maxLength && !window.empty() && bytesRead < dataNext - windowStart) {
+  while (bytesRead < maxLength && bytesRead < dataNext - windowStart) {
     result.push_back(window.front());
     window.pop_front();
     present.pop_front();

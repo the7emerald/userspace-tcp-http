@@ -15,7 +15,6 @@ public:
   std::uint16_t getLength() const { return length; }
   std::uint16_t getId() const { return id; }
   std::uint8_t getTtl() const { return ttl; }
-  std::uint8_t getProtocol() const { return upperLayerProtocol; }
   std::uint32_t getSourceAddress() const { return sourceAddress; }
   std::uint32_t getDestinationAddress() const { return destinationAddress; }
 
@@ -33,8 +32,6 @@ public:
 
 private:
 
-  static constexpr int LOW_16_BITS = 0xFFFF;
-
   std::uint8_t versionHeaderLength = (4 << 4) | (TOTAL_BYTES / 4);
   std::uint8_t typeOfService = 0;
   std::uint16_t length = 0;
@@ -47,13 +44,6 @@ private:
   std::uint32_t destinationAddress = 0;
 
   bool isChecksumValid(const std::uint8_t *buffer, std::uint16_t headerSize);
-  std::uint16_t computeCheckSum();
-
-  template <typename T>
-  static void putToBuffer(std::uint8_t *buffer, std::size_t &currentByte, T value);
-
-  template <typename T>
-  static void getFromBuffer(const std::uint8_t *buffer, std::size_t &currentByte, T &value);
 };
 
 #endif // IPV4_HEADER_H

@@ -11,14 +11,11 @@
 #include <string>
 
 #include "../ipv4/ipv4_socket.h"
-#include "../ipv4/ipv4_send_params.h"
 #include "tcp_connection.h"
 #include "tcp_packet.h"
 
 class TCPConnectionManager {
 public:
-  TCPConnectionManager();
-
   int connect(std::uint32_t remoteAddress, std::uint16_t remotePort);
   void listen(std::uint16_t localPort);
   void unlisten(std::uint16_t localPort);
@@ -36,7 +33,6 @@ private:
   static constexpr std::uint16_t CLIENT_PORT_MAX = 65535;
   static constexpr std::uint16_t OUR_MSS = 1460;
   static constexpr std::uint16_t DEFAULT_MSS = 536;
-  static constexpr std::uint16_t RECEIVE_WINDOW = 65535;
   static constexpr std::uint32_t INITIAL_CWND_SEGMENTS = 2;
   static constexpr std::uint32_t DUP_ACK_THRESHOLD = 3;
 
@@ -61,10 +57,10 @@ private:
   bool logError = false;
 
   int addConnection(ConnectionTuple tuple, State state);
-  bool removeConnection(ConnectionTuple tuple);
+  void removeConnection(ConnectionTuple tuple);
   int getFdForConnection(ConnectionTuple tuple);
   TCPConnection* getConnectionForFd(int fd);
-  std::uint16_t sendPacket(TCPConnection &connection, TCPPacket &packet);
+  void sendPacket(TCPConnection &connection, TCPPacket &packet);
   void logSegment(const char *direction, std::uint32_t source, std::uint32_t destination,
                   std::uint8_t ttl, std::uint16_t id, const TCPPacket &packet);
 
@@ -83,7 +79,7 @@ private:
   void updateRtt(TCPConnection &connection, std::uint32_t ackNumber);
   static Clock::duration retransmitTimeout(const TCPConnection &connection);
 
-  void sendFlags(TCPConnection &connection, std::uint8_t flags, bool mss);
+  void sendFlags(TCPConnection &connection, std::uint8_t flags);
   void handleSynSent(TCPConnection &connection, const TCPPacket &packet);
   void handleSynRecv(TCPConnection &connection, const TCPPacket &packet);
   void handleConnected(TCPConnection &connection, const TCPPacket &packet);

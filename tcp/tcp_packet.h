@@ -27,15 +27,12 @@ public:
 private:
 
   static constexpr std::uint8_t PROTOCOL = 6;
-  static constexpr std::uint32_t LOW_16_BITS = 0xFFFF;
 
   TCPHeader header;
   std::vector<std::uint8_t> data;
 
   static std::uint32_t pseudoHeaderSum(std::uint32_t sourceAddress, std::uint32_t destinationAddress,
                                        std::size_t tcpLength);
-  static std::uint32_t addToSum(std::uint32_t sum, const std::uint8_t *buffer, std::size_t length);
-  static std::uint16_t foldSum(std::uint32_t sum);
 };
 
 #endif // TCP_PACKET_H
