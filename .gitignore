@@ -1,12 +1,33 @@
+# Build products and local lab artifacts
+/build/
+/testenv/
+*.o
+*.d
+*.log
+*.pcap
+*.pcapng
+/out*.txt
+/www/
+
+# Local credentials and environment configuration
+/token
+/.aws/
+/.agents/
+/.codex/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Assignment inputs and submission archives; keep the authored report
 *.pdf
-!report.pdf
+!/docs/report.pdf
 A3_*.zip
-token
-httpClient/cli
-httpServer/server
-src/httpClient/cli
-src/httpServer/server
-testenv/
-tests/
-build/
-httpClient/testclient
+
+# Legacy build locations
+/httpClient/cli
+/httpClient/testclient
+/httpServer/server
+/src/httpClient/cli
+/src/httpServer/server

@@ -1,9 +1,10 @@
-#include "httpClient.h"
+#include "../src/httpClient/httpClient.h"
 #include <iostream>
 #include <string>
 #include <vector>
 
-// Paths served by rawServer.py, with the expected exit code.
+// Paths served by an external rawServer.py fixture (not bundled), with the
+// expected exit code. See tests/README.md before running this manual driver.
 struct TestCase{
     std::string path;
     int expectedExit;
